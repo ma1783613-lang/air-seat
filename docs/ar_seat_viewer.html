@@ -143,9 +143,12 @@
         <div class="ctrl-row">
           <button id="btn-ar-tray" class="btn-pill" onclick="toggleArTray()">🍽️ 트레이 펴기/접기</button>
           <button id="btn-ar-recline" class="btn-pill" onclick="toggleArRecline()">🛋️ 리클라인</button>
+          <button id="btn-ar-ifebox" class="btn-pill" onclick="toggleArIfeBox()">📦 하단 IFE 박스</button>
           <button class="btn-pill" onclick="resetArTransform()">🎯 정면 리셋</button>
         </div>
         <div class="ctrl-row" style="font-size:11.5px; color:#CBD5E1;">
+          <span>신장 <strong id="lbl-pax-height" style="color:#38BDF8;">175cm</strong>:</span>
+          <input id="slider-pax-height" type="range" min="155" max="195" value="175" oninput="updateKneeClearance()" />
           <span>거리:</span>
           <input id="slider-dist" type="range" min="90" max="260" value="155" oninput="updateArPlacement()" />
           <span>높이:</span>
@@ -272,7 +275,13 @@ ifeMesh.position.set(0, 0.96, 0.055);
 const trayMesh = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.025, 0.28), matShell);
 trayMesh.position.set(0, 0.70, 0.18);
 trayMesh.visible = false;
-frontSeatGroup.add(frontBack, frontHeadrest, ifeMesh, trayMesh);
+const ifeBoxMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(0.15, 0.10, 0.24),
+  new THREE.MeshStandardMaterial({ color: 0xB45309, roughness: 0.45, metalness: 0.35 })
+);
+ifeBoxMesh.position.set(0.12, 0.05, 0.02);
+ifeBoxMesh.visible = false;
+frontSeatGroup.add(frontBack, frontHeadrest, ifeMesh, trayMesh, ifeBoxMesh);
 arRig.add(frontSeatGroup);
 
 const mySeatGroup = new THREE.Group();
@@ -287,7 +296,23 @@ ottomanMesh.visible = false;
 const suiteShell = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.32, 1.65), matShell);
 suiteShell.position.set(0.46, 0.66, -0.45);
 suiteShell.visible = false;
-mySeatGroup.add(myCushion, myBack, ottomanMesh, suiteShell);
+
+// Translucent Ergonomic Leg/Knee Silhouette (Scaled by Passenger Height)
+const legGroup = new THREE.Group();
+const matLegSim = new THREE.MeshStandardMaterial({ color: 0x38BDF8, transparent: true, opacity: 0.38, roughness: 0.3 });
+[-0.10, 0.10].forEach(lx => {
+  const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.42, 14), matLegSim);
+  thigh.rotation.x = Math.PI / 2;
+  thigh.position.set(lx, 0.54, -0.14);
+  const knee = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 12), matLegSim);
+  knee.position.set(lx, 0.54, -0.35);
+  const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.42, 14), matLegSim);
+  shin.position.set(lx, 0.31, -0.35);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.20), matLegSim);
+  foot.position.set(lx, 0.07, -0.42);
+  legGroup.add(thigh, knee, shin, foot);
+});
+mySeatGroup.add(myCushion, myBack, ottomanMesh, suiteShell, legGroup);
 arRig.add(mySeatGroup);
 
 // 3D AR Laser Pitch Ruler (between my seatback and front seatback)
@@ -306,14 +331,41 @@ const SEAT_PRESETS = {
   first83: { pitchM: 1.550, pitchLabel: '211 cm (83" 스위트)', knee: '85.0 cm+', mat: matCeladon, suite: true },
 };
 
-let curPreset = 'ke33', trayOpen = false, reclined = false;
+let curPreset = 'ke33', trayOpen = false, reclined = false, showIfeBox = false;
+
+function updateKneeClearance() {
+  const heightCm = Number(document.getElementById('slider-pax-height').value || 175);
+  document.getElementById('lbl-pax-height').textContent = `${heightCm}cm`;
+  const scale = heightCm / 175;
+  legGroup.scale.set(1, scale, scale);
+
+  const cfg = SEAT_PRESETS[curPreset];
+  const rawPitchCm = cfg.suite ? 211 : cfg.pitchM * 100;
+  const clearance = Math.round((rawPitchCm - heightCm * 0.398) * 10) / 10;
+  const lbl = document.getElementById('lbl-ar-knee');
+  if (cfg.suite || clearance >= 20) {
+    lbl.textContent = `${clearance >= 80 ? '85.0+' : clearance} cm (여유 넉넉)`;
+    lbl.style.color = '#34D399';
+    rulerMat.color.setHex(0x10B981);
+    matLegSim.color.setHex(0x34D399);
+  } else if (clearance >= 10) {
+    lbl.textContent = `${clearance} cm (보통)`;
+    lbl.style.color = '#FBBF24';
+    rulerMat.color.setHex(0x38BDF8);
+    matLegSim.color.setHex(0x38BDF8);
+  } else {
+    lbl.textContent = `${Math.max(1.5, clearance)} cm (무릎 닿음 주의)`;
+    lbl.style.color = '#F87171';
+    rulerMat.color.setHex(0xEF4444);
+    matLegSim.color.setHex(0xF87171);
+  }
+}
 
 function selectSeatPreset(key) {
   curPreset = key;
   const cfg = SEAT_PRESETS[key];
   document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === key));
   document.getElementById('lbl-ar-pitch').textContent = cfg.pitchLabel;
-  document.getElementById('lbl-ar-knee').textContent = cfg.knee;
 
   frontSeatGroup.position.z = -cfg.pitchM;
   myCushion.material = cfg.mat;
@@ -326,6 +378,13 @@ function selectSeatPreset(key) {
     new THREE.Vector3(0, 0.56, 0.15),
     new THREE.Vector3(0, 0.56, -cfg.pitchM)
   ]);
+  updateKneeClearance();
+}
+
+function toggleArIfeBox() {
+  showIfeBox = !showIfeBox;
+  ifeBoxMesh.visible = showIfeBox;
+  document.getElementById('btn-ar-ifebox').classList.toggle('active', showIfeBox);
 }
 
 function toggleArTray() {

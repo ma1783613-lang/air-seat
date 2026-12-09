@@ -1,5 +1,17 @@
 # SEATCHANGELOG.md — AIR-SEAT 변경 내역
 
+## V2.5 (2026-12-09) — AR 탑승자 신장별 무릎 실측·IFE 박스 장애물 시각화 & 360° VR 모바일 핀치 줌
+
+- **AR 좌석 실측 고도화 (`ar_seat_viewer.html`)**:
+  - **탑승자 신장 슬라이더(`155~195cm`) & 3D 다리/무릎 실루엣(`legGroup`)**: 신장 입력에 따라 다리 모델 비율과 남은 무릎 여유(cm)를 실시간 계산하고, 레이저 피치 줄자와 다리 실루엣 색상을 여유 상태(녹/황/적)로 자동 표시.
+  - **하단 IFE 박스 장애물 토글(`📦 하단 IFE 박스`)**: 앞좌석 하단 전자박스(`ifeBoxMesh`)를 켜고 끄며 발밑 공간 제약을 시각적으로 확인 가능.
+- **360° VR 모바일 터치 제스처 고도화 (`seat_map_page.py`)**:
+  - 두 손가락 핀치 줌(`vrFov` 40°~92°) 및 더블 탭/더블 클릭 정면 IFE 시야 리셋 지원.
+- **3D 객실·아바타 퀄리티 업 (`walkthrough_3d.html`)**:
+  - 직각 박스 모델링을 `makeRoundedBox` 베벨 곡면, `makeSmoothLimb` 관절형 아바타, `makeFabricBumpTex` PBR 범프 질감으로 전면 개선.
+
+---
+
 ## V2.4 (2026-12-08) — SeatMaps · AeroLOPA 벤치마크 기반 메인 페이지 전면 구조 개편
 
 - **Home Directory (`#home-view`) + Seat Map Explorer (`#explorer-view`) 2단 구조 전환 (`seat_map_page.py`)**:

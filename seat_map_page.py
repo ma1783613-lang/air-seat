@@ -2173,15 +2173,41 @@ function initVrEngine() {
   });
   window.addEventListener('mouseup', () => { isVrDragging = false; });
 
-  // Touch Drag
+  // Touch Drag, Pinch-to-Zoom & Double-Tap View Reset
+  let pinchStartDist = 0, lastTapTs = 0;
   container.addEventListener('touchstart', (e) => {
     if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTapTs < 280) {
+        vrYaw = 0; vrPitch = -0.05; vrFov = 75;
+        vrCamera.fov = vrFov;
+        vrCamera.updateProjectionMatrix();
+      }
+      lastTapTs = now;
       isVrDragging = true;
       vrStartX = e.touches[0].clientX;
       vrStartY = e.touches[0].clientY;
+    } else if (e.touches.length === 2) {
+      isVrDragging = false;
+      pinchStartDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
     }
   });
   window.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && pinchStartDist > 0) {
+      e.preventDefault();
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      vrFov = Math.max(40, Math.min(92, vrFov + (pinchStartDist - d) * 0.12));
+      pinchStartDist = d;
+      vrCamera.fov = vrFov;
+      vrCamera.updateProjectionMatrix();
+      return;
+    }
     if (!isVrDragging || e.touches.length !== 1) return;
     const dx = e.touches[0].clientX - vrStartX;
     const dy = e.touches[0].clientY - vrStartY;
@@ -2189,8 +2215,14 @@ function initVrEngine() {
     vrStartY = e.touches[0].clientY;
     vrYaw += dx * 0.0035;
     vrPitch = Math.max(-Math.PI * 0.44, Math.min(Math.PI * 0.44, vrPitch + dy * 0.0035));
+  }, { passive: false });
+  window.addEventListener('touchend', () => { isVrDragging = false; pinchStartDist = 0; });
+
+  container.addEventListener('dblclick', () => {
+    vrYaw = 0; vrPitch = -0.05; vrFov = 75;
+    vrCamera.fov = vrFov;
+    vrCamera.updateProjectionMatrix();
   });
-  window.addEventListener('touchend', () => { isVrDragging = false; });
 
   // Wheel Zoom
   container.addEventListener('wheel', (e) => {
