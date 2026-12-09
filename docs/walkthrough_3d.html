@@ -213,7 +213,34 @@ renderer.toneMappingExposure = 1.18;
 renderer.outputEncoding = THREE.sRGBEncoding;
 wrap.appendChild(renderer.domElement);
 
-// Procedural PBR Textures
+// Procedural PBR Textures & Rounded Geometry Helpers
+function makeRoundedBox(w, h, d, r = 0.04, bevel = 0.015) {
+  const hw = Math.max(0.01, w / 2 - bevel);
+  const hh = Math.max(0.01, h / 2 - bevel);
+  const rad = Math.min(r, hw * 0.45, hh * 0.45);
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + rad, -hh);
+  shape.lineTo(hw - rad, -hh);
+  shape.quadraticCurveTo(hw, -hh, hw, -hh + rad);
+  shape.lineTo(hw, hh - rad);
+  shape.quadraticCurveTo(hw, hh, hw - rad, hh);
+  shape.lineTo(-hw + rad, hh);
+  shape.quadraticCurveTo(-hw, hh, -hw, hh - rad);
+  shape.lineTo(-hw, -hh + rad);
+  shape.quadraticCurveTo(-hw, -hh, -hw + rad, -hh);
+  const depth = Math.max(0.005, d - bevel * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 3,
+    curveSegments: 6
+  });
+  geo.center();
+  return geo;
+}
+
 function makeWeaveTex(baseHex, accentHex, repeatX = 4, repeatY = 4) {
   const cv = document.createElement('canvas');
   cv.width = 256; cv.height = 256;
@@ -226,10 +253,34 @@ function makeWeaveTex(baseHex, accentHex, repeatX = 4, repeatY = 4) {
       if ((x + y) % 8 === 0) ctx.fillRect(x, y, 2, 2);
     }
   }
+  // Subtle micro-grain for realistic fabric/leather feel
+  ctx.fillStyle = 'rgba(255,255,255,0.035)';
+  for (let i = 0; i < 1200; i++) {
+    ctx.fillRect((i * 73) % 256, (i * 137) % 256, 1, 1);
+  }
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeatX, repeatY);
   t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+
+function makeFabricBumpTex(repeatX = 6, repeatY = 6) {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
+      const v = ((x + y) % 4 === 0) ? 148 : 108;
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeatX, repeatY);
   return t;
 }
 
@@ -283,30 +334,37 @@ function makeIfeTexture(labelText, isFirst = false) {
   return t;
 }
 
-// Materials (Korean Air PriestmanGoode Inspired Palette)
-const matCarpet = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#1E293B', '#0F172A', 18, 60), roughness: 0.92 });
-const matWall = new THREE.MeshStandardMaterial({ color: 0xECEFF4, roughness: 0.6, metalness: 0.04 });
-const matBulkhead = new THREE.MeshStandardMaterial({ map: makeJogakboBulkheadTex(), roughness: 0.55 });
-const matFirstLeather = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#F3EFE6', '#E4DEC9', 3, 3), roughness: 0.45 });
-const matCeladonSeat = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#5AA9CF', '#4997BD', 4, 4), roughness: 0.72 });
-const matEcoBlue = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#2B6CB0', '#235A96', 4, 4), roughness: 0.82 });
-const matHeadrestWhite = new THREE.MeshStandardMaterial({ color: 0xF8FAFC, roughness: 0.7 });
-const matShellBeige = new THREE.MeshStandardMaterial({ color: 0xE2DFD7, roughness: 0.5, metalness: 0.08 });
-const matWoodTrim = new THREE.MeshStandardMaterial({ color: 0x5C3A21, roughness: 0.35, metalness: 0.1 });
-const matMetal = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, roughness: 0.25, metalness: 0.85 });
-const matDarkPlastic = new THREE.MeshStandardMaterial({ color: 0x1E293B, roughness: 0.5, metalness: 0.2 });
+// Materials (Korean Air PriestmanGoode Inspired Palette with PBR Bump)
+const fabricBump = makeFabricBumpTex(8, 8);
+const matCarpet = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#1E293B', '#0F172A', 18, 60), bumpMap: fabricBump, bumpScale: 0.004, roughness: 0.92 });
+const matWall = new THREE.MeshStandardMaterial({ color: 0xECEFF4, roughness: 0.55, metalness: 0.06 });
+const matBulkhead = new THREE.MeshStandardMaterial({ map: makeJogakboBulkheadTex(), roughness: 0.52 });
+const matFirstLeather = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#F5F1E8', '#E6DFCE', 3, 3), bumpMap: fabricBump, bumpScale: 0.002, roughness: 0.38, metalness: 0.04 });
+const matCeladonSeat = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#5AA9CF', '#4997BD', 4, 4), bumpMap: fabricBump, bumpScale: 0.003, roughness: 0.65 });
+const matEcoBlue = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#2B6CB0', '#235A96', 4, 4), bumpMap: fabricBump, bumpScale: 0.004, roughness: 0.78 });
+const matHeadrestWhite = new THREE.MeshStandardMaterial({ color: 0xF8FAFC, bumpMap: fabricBump, bumpScale: 0.002, roughness: 0.65 });
+const matShellBeige = new THREE.MeshStandardMaterial({ color: 0xE6E2D8, roughness: 0.42, metalness: 0.1 });
+const matWoodTrim = new THREE.MeshStandardMaterial({ color: 0x6B4426, roughness: 0.3, metalness: 0.12 });
+const matGoldTrim = new THREE.MeshStandardMaterial({ color: 0xD4AF37, roughness: 0.25, metalness: 0.88 });
+const matMetal = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, roughness: 0.22, metalness: 0.88 });
+const matDarkPlastic = new THREE.MeshStandardMaterial({ color: 0x1E293B, roughness: 0.45, metalness: 0.25 });
 const matIfeFirst = new THREE.MeshBasicMaterial({ map: makeIfeTexture('FIRST 24"', true) });
 const matIfeStd = new THREE.MeshBasicMaterial({ map: makeIfeTexture('MOVING MAP', false) });
 const matGlass = new THREE.MeshPhysicalMaterial({ color: 0x0B1528, transparent: true, opacity: 0.08, roughness: 0.06, metalness: 0.1 });
 
 // Lighting
-const hemiLight = new THREE.HemisphereLight(0xE0F2FE, 0x1E293B, 1.05);
+const hemiLight = new THREE.HemisphereLight(0xE0F2FE, 0x1E293B, 1.1);
 scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xFFFDF2, 1.45);
 sunLight.position.set(-14, 9, 4);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.bias = -0.0005;
+sunLight.shadow.camera.left = -25;
+sunLight.shadow.camera.right = 25;
+sunLight.shadow.camera.top = 25;
+sunLight.shadow.camera.bottom = -25;
 scene.add(sunLight);
 
 const cabinCoveLights = [];
@@ -545,45 +603,71 @@ function addGalleyModule(zCenter) {
 }
 
 // --- ZONE 1: FIRST CLASS · KOSMO SUITE 2.0 (1-2-1, Rows 1-2, z = +0.5, -1.75) ---
+// Shared Rounded Seat Geometries (instanced across 277 seats for 60fps)
+const geoFirstWallBack = makeRoundedBox(0.96, 1.38, 0.08, 0.04, 0.015);
+const geoFirstWallSide = makeRoundedBox(0.08, 1.38, 1.85, 0.04, 0.015);
+const geoFirstWallAisle = makeRoundedBox(0.06, 1.38, 1.15, 0.03, 0.012);
+const geoFirstDoor = makeRoundedBox(0.05, 1.30, 0.72, 0.03, 0.01);
+const geoFirstCushion = makeRoundedBox(0.62, 0.14, 0.58, 0.06, 0.025);
+const geoFirstBack = makeRoundedBox(0.62, 0.88, 0.14, 0.07, 0.028);
+const geoFirstPillow = makeRoundedBox(0.38, 0.18, 0.10, 0.05, 0.02);
+const geoFirstOttoman = makeRoundedBox(0.56, 0.42, 0.46, 0.06, 0.025);
+const geoFirstIfe = makeRoundedBox(0.62, 0.36, 0.03, 0.02, 0.008);
+
 function createFirstSuite(row, col, xPos, zPos) {
   const g = new THREE.Group();
   g.position.set(xPos, 0, zPos);
 
-  // High Privacy Suite Enclosure (1.38m)
-  const wallBack = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.38, 0.08), matShellBeige);
+  // High Privacy Suite Enclosure (1.38m, beveled shell + champagne gold trim)
+  const wallBack = new THREE.Mesh(geoFirstWallBack, matShellBeige);
   wallBack.position.set(0, 0.69, -0.92);
-  const wallSideOut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.38, 1.85), matShellBeige);
+  wallBack.castShadow = true; wallBack.receiveShadow = true;
+  const wallSideOut = new THREE.Mesh(geoFirstWallSide, matShellBeige);
   wallSideOut.position.set(col === 'A' ? -0.46 : 0.46, 0.69, 0);
-  const wallAisle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.38, 1.15), matShellBeige);
+  wallSideOut.castShadow = true; wallSideOut.receiveShadow = true;
+  const wallAisle = new THREE.Mesh(geoFirstWallAisle, matShellBeige);
   wallAisle.position.set(col === 'A' ? 0.46 : -0.46, 0.69, -0.35);
+  wallAisle.castShadow = true;
+
+  // Metallic Champagne Accent Rail on Suite Top
+  const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.02, 1.15), matGoldTrim);
+  railTop.position.set(col === 'A' ? 0.46 : -0.46, 1.385, -0.35);
 
   // Sliding Privacy Door (Animated!)
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.32, 0.72), matWoodTrim);
+  const door = new THREE.Mesh(geoFirstDoor, matWoodTrim);
   door.position.set(col === 'A' ? 0.46 : -0.46, 0.66, 0.52);
+  door.castShadow = true;
   firstDoors.push(door);
 
-  // Plush Cream & Celadon Leather Seat + Ottoman
-  const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.58), matFirstLeather);
+  // Plush Cream & Celadon Leather Seat + Winged Headrest + Ottoman
+  const cushion = new THREE.Mesh(geoFirstCushion, matFirstLeather);
   cushion.position.set(0, 0.44, 0.18);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.88, 0.14), matCeladonSeat);
+  cushion.castShadow = true; cushion.receiveShadow = true;
+  const back = new THREE.Mesh(geoFirstBack, matCeladonSeat);
   back.position.set(0, 0.86, 0.48);
   back.rotation.x = 0.08;
-  const ottoman = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 0.46), matFirstLeather);
+  back.castShadow = true;
+  const pillow = new THREE.Mesh(geoFirstPillow, matHeadrestWhite);
+  pillow.position.set(0, 0.30, -0.06);
+  back.add(pillow);
+
+  const ottoman = new THREE.Mesh(geoFirstOttoman, matFirstLeather);
   ottoman.position.set(0, 0.21, -0.62);
+  ottoman.castShadow = true; ottoman.receiveShadow = true;
 
   // 24" 4K Widescreen IFE
-  const ifeFrame = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.03), matDarkPlastic);
+  const ifeFrame = new THREE.Mesh(geoFirstIfe, matDarkPlastic);
   ifeFrame.position.set(0, 1.02, -0.86);
   const ifeScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.32), matIfeFirst);
   ifeScreen.position.set(0, 1.02, -0.84);
 
   // Cocktail Wood Table
-  const table = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.03, 0.34), matWoodTrim);
+  const table = new THREE.Mesh(makeRoundedBox(0.52, 0.03, 0.34, 0.03, 0.008), matWoodTrim);
   table.position.set(0, 0.72, -0.30);
   table.visible = false;
   interactiveTrays.push(table);
 
-  g.add(wallBack, wallSideOut, wallAisle, door, cushion, back, ottoman, ifeFrame, ifeScreen, table);
+  g.add(wallBack, wallSideOut, wallAisle, railTop, door, cushion, back, ottoman, ifeFrame, ifeScreen, table);
   scene.add(g);
 
   const code = `${row}${col}`;
@@ -612,24 +696,38 @@ addExitDoor(-3.6, 'EXIT 1');
 addGalleyModule(-4.5);
 
 // --- ZONE 2: PRESTIGE CLASS · PRESTIGE SUITES (2-2-2, Rows 7-10) ---
+const geoPresShell = makeRoundedBox(0.64, 1.16, 0.09, 0.05, 0.018);
+const geoPresCushion = makeRoundedBox(0.54, 0.12, 0.52, 0.05, 0.022);
+const geoPresBack = makeRoundedBox(0.54, 0.78, 0.12, 0.06, 0.025);
+const geoPresHeadrest = makeRoundedBox(0.34, 0.18, 0.09, 0.04, 0.018);
+const geoPresFoot = makeRoundedBox(0.46, 0.38, 0.34, 0.05, 0.02);
+
 function createPrestigeSeat(row, col, xPos, zPos) {
   const g = new THREE.Group();
   g.position.set(xPos, 0, zPos);
 
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(0.64, 1.16, 0.09), matShellBeige);
+  const shell = new THREE.Mesh(geoPresShell, matShellBeige);
   shell.position.set(0, 0.58, -0.82);
-  const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.12, 0.52), matCeladonSeat);
+  shell.castShadow = true; shell.receiveShadow = true;
+  const cushion = new THREE.Mesh(geoPresCushion, matCeladonSeat);
   cushion.position.set(0, 0.44, 0.08);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.78, 0.12), matCeladonSeat);
+  cushion.castShadow = true; cushion.receiveShadow = true;
+  const back = new THREE.Mesh(geoPresBack, matCeladonSeat);
   back.position.set(0, 0.82, 0.36);
   back.rotation.x = 0.07;
-  const footrest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.34), matDarkPlastic);
+  back.castShadow = true;
+  const headrest = new THREE.Mesh(geoPresHeadrest, matHeadrestWhite);
+  headrest.position.set(0, 0.28, -0.05);
+  back.add(headrest);
+
+  const footrest = new THREE.Mesh(geoPresFoot, matDarkPlastic);
   footrest.position.set(0, 0.19, -0.60);
+  footrest.receiveShadow = true;
 
   const ife = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.25), matIfeStd);
   ife.position.set(0, 0.96, -0.77);
 
-  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.30), matWoodTrim);
+  const tray = new THREE.Mesh(makeRoundedBox(0.46, 0.025, 0.30, 0.02, 0.006), matWoodTrim);
   tray.position.set(0, 0.72, -0.28);
   tray.visible = false;
   interactiveTrays.push(tray);
@@ -681,22 +779,30 @@ scene.add(midBulk);
 
 // --- ZONE 3: NEW ECONOMY CLASS (3-3-3, Rows 28-53 FULL) ---
 const matSafetyYellow = new THREE.MeshStandardMaterial({ color: 0xFACC15, roughness: 0.35 });
+const geoEcoCushion = makeRoundedBox(0.45, 0.10, 0.44, 0.045, 0.02);
+const geoEcoBack = makeRoundedBox(0.45, 0.72, 0.09, 0.05, 0.02);
+const geoEcoHeadrest = makeRoundedBox(0.32, 0.18, 0.10, 0.04, 0.018);
+const geoEcoArm = makeRoundedBox(0.042, 0.055, 0.38, 0.018, 0.008);
+const geoEcoTray = makeRoundedBox(0.38, 0.02, 0.26, 0.02, 0.005);
+
 function createEconomySeat(row, col, xPos, zPos, isExit, isMissingWin) {
   const g = new THREE.Group();
   g.position.set(xPos, 0, zPos);
 
-  const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.10, 0.44), matEcoBlue);
+  const cushion = new THREE.Mesh(geoEcoCushion, matEcoBlue);
   cushion.position.set(0, 0.43, 0.02);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.72, 0.09), matEcoBlue);
+  cushion.receiveShadow = true;
+  const back = new THREE.Mesh(geoEcoBack, matEcoBlue);
   back.position.set(0, 0.80, 0.24);
   back.rotation.x = 0.06;
-  const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.10), matHeadrestWhite);
+  back.castShadow = true;
+  const headrest = new THREE.Mesh(geoEcoHeadrest, matHeadrestWhite);
   headrest.position.set(0, 1.15, 0.25);
 
-  // Armrests & Under-seat IFE / Power Box
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.38), matDarkPlastic);
+  // Rounded Armrests & Under-seat IFE / Power Box
+  const armL = new THREE.Mesh(geoEcoArm, matDarkPlastic);
   armL.position.set(-0.22, 0.60, 0.02);
-  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.38), matDarkPlastic);
+  const armR = new THREE.Mesh(geoEcoArm, matDarkPlastic);
   armR.position.set(0.22, 0.60, 0.02);
   const ifeBox = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.24), matDarkPlastic);
   ifeBox.position.set(0.10, 0.05, 0.02);
@@ -710,7 +816,7 @@ function createEconomySeat(row, col, xPos, zPos, isExit, isMissingWin) {
   safety.position.set(0, 0.63, 0.295);
 
   // Folding tray table in front of this passenger
-  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.26), matShellBeige);
+  const tray = new THREE.Mesh(geoEcoTray, matShellBeige);
   tray.position.set(0, 0.70, -0.26);
   tray.visible = false;
   interactiveTrays.push(tray);
@@ -799,61 +905,96 @@ addNpcPerson(0.50, -39.52, 0, false, true);   // Economy 42F Passenger
 scene.add(npcGroup);
 
 // =========================================================================
-// 4. 3D "나" (Articulated Passenger Avatar with Walk & Sit Animations)
+// 4. 3D "나" (Smooth Sculpted Passenger Avatar with Walk & Sit Animations)
 // =========================================================================
 const avatar = new THREE.Group();
-const matSkin = new THREE.MeshStandardMaterial({ color: 0xF1C27D, roughness: 0.6 });
-const matHair = new THREE.MeshStandardMaterial({ color: 0x1E1B18, roughness: 0.8 });
-const matJacket = new THREE.MeshStandardMaterial({ color: 0x1D4ED8, roughness: 0.7 });
-const matPants = new THREE.MeshStandardMaterial({ color: 0x1E293B, roughness: 0.8 });
-const matShoes = new THREE.MeshStandardMaterial({ color: 0x090D16, roughness: 0.4 });
+const matSkin = new THREE.MeshStandardMaterial({ color: 0xF1C27D, roughness: 0.52 });
+const matHair = new THREE.MeshStandardMaterial({ color: 0x1E1B18, roughness: 0.72 });
+const matJacket = new THREE.MeshStandardMaterial({ color: 0x2563EB, roughness: 0.58, metalness: 0.05 });
+const matShirt = new THREE.MeshStandardMaterial({ color: 0xF8FAFC, roughness: 0.65 });
+const matPants = new THREE.MeshStandardMaterial({ color: 0x1E293B, roughness: 0.72 });
+const matShoes = new THREE.MeshStandardMaterial({ color: 0x0F172A, roughness: 0.35, metalness: 0.15 });
 
-// Pelvis / Torso
-const hips = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.20), matPants);
+// Subtle Ground Contact Shadow
+const shadowDisc = new THREE.Mesh(
+  new THREE.CircleGeometry(0.24, 24),
+  new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.32, depthWrite: false })
+);
+shadowDisc.rotation.x = -Math.PI / 2;
+shadowDisc.position.y = 0.008;
+
+// Rounded Pelvis & Tapered Sculpted Torso
+const hips = new THREE.Mesh(makeRoundedBox(0.30, 0.14, 0.19, 0.06, 0.025), matPants);
 hips.position.set(0, 0.88, 0);
-const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.22), matJacket);
+hips.castShadow = true;
+
+const torso = new THREE.Mesh(makeRoundedBox(0.35, 0.46, 0.21, 0.08, 0.035), matJacket);
 torso.position.set(0, 1.18, 0);
+torso.castShadow = true;
+
+const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.07, 18), matShirt);
+collar.position.set(0, 1.42, 0);
+
+// Sculpted Head, Neck & Hair
 const headGroup = new THREE.Group();
 headGroup.position.set(0, 1.56, 0);
-const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 16), matSkin);
-const hair = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), matHair);
-hair.position.set(0, 0.015, 0.01);
-headGroup.add(head, hair);
+const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.10, 16), matSkin);
+neck.position.set(0, -0.10, 0);
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.118, 24, 20), matSkin);
+head.scale.set(0.95, 1.06, 1.0);
+head.castShadow = true;
+const hair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56), matHair);
+hair.position.set(0, 0.015, 0.012);
+hair.rotation.x = 0.12;
+headGroup.add(neck, head, hair);
 
-// Articulated Limbs
-function makeLimb(w, h, d, mat, yOffset) {
+// Smooth Capsule-Style Articulated Limbs
+function makeSmoothLimb(radiusTop, radiusBot, len, mat, yOffset) {
   const pivot = new THREE.Group();
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  mesh.position.set(0, yOffset, 0);
-  mesh.castShadow = true;
-  pivot.add(mesh);
+  const joint = new THREE.Mesh(new THREE.SphereGeometry(radiusTop, 14, 12), mat);
+  joint.castShadow = true;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBot, len, 16), mat);
+  shaft.position.set(0, yOffset, 0);
+  shaft.castShadow = true;
+  const endJoint = new THREE.Mesh(new THREE.SphereGeometry(radiusBot, 14, 12), mat);
+  endJoint.position.set(0, yOffset * 2, 0);
+  pivot.add(joint, shaft, endJoint);
   return pivot;
 }
 
-const armL = makeLimb(0.10, 0.44, 0.10, matJacket, -0.20);
-armL.position.set(-0.24, 1.38, 0);
-const armR = makeLimb(0.10, 0.44, 0.10, matJacket, -0.20);
-armR.position.set(0.24, 1.38, 0);
+const armL = makeSmoothLimb(0.052, 0.042, 0.40, matJacket, -0.20);
+armL.position.set(-0.225, 1.37, 0);
+const handL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), matSkin);
+handL.position.set(0, -0.43, 0);
+armL.add(handL);
 
-const thighL = makeLimb(0.13, 0.42, 0.14, matPants, -0.20);
+const armR = makeSmoothLimb(0.052, 0.042, 0.40, matJacket, -0.20);
+armR.position.set(0.225, 1.37, 0);
+const handR = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), matSkin);
+handR.position.set(0, -0.43, 0);
+armR.add(handR);
+
+const thighL = makeSmoothLimb(0.072, 0.058, 0.38, matPants, -0.19);
 thighL.position.set(-0.09, 0.84, 0);
-const shinL = makeLimb(0.11, 0.42, 0.12, matPants, -0.21);
-shinL.position.set(0, -0.40, 0);
-const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.22), matShoes);
-shoeL.position.set(0, -0.41, -0.04);
+const shinL = makeSmoothLimb(0.056, 0.044, 0.38, matPants, -0.19);
+shinL.position.set(0, -0.39, 0);
+const shoeL = new THREE.Mesh(makeRoundedBox(0.105, 0.075, 0.21, 0.03, 0.015), matShoes);
+shoeL.position.set(0, -0.41, -0.045);
+shoeL.castShadow = true;
 shinL.add(shoeL);
 thighL.add(shinL);
 
-const thighR = makeLimb(0.13, 0.42, 0.14, matPants, -0.20);
+const thighR = makeSmoothLimb(0.072, 0.058, 0.38, matPants, -0.19);
 thighR.position.set(0.09, 0.84, 0);
-const shinR = makeLimb(0.11, 0.42, 0.12, matPants, -0.21);
-shinR.position.set(0, -0.40, 0);
-const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.22), matShoes);
-shoeR.position.set(0, -0.41, -0.04);
+const shinR = makeSmoothLimb(0.056, 0.044, 0.38, matPants, -0.19);
+shinR.position.set(0, -0.39, 0);
+const shoeR = new THREE.Mesh(makeRoundedBox(0.105, 0.075, 0.21, 0.03, 0.015), matShoes);
+shoeR.position.set(0, -0.41, -0.045);
+shoeR.castShadow = true;
 shinR.add(shoeR);
 thighR.add(shinR);
 
-avatar.add(hips, torso, headGroup, armL, armR, thighL, thighR);
+avatar.add(shadowDisc, hips, torso, collar, headGroup, armL, armR, thighL, thighR);
 avatar.position.set(-1.05, 0, 1.2); // Start in Left Front Aisle (First Class)
 scene.add(avatar);
 
