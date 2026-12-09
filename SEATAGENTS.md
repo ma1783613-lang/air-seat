@@ -43,6 +43,9 @@
    - 모든 수정이 완료되면 `SEATTODO.MD`, `SEATAGENTS.md`, `SEATCHANGELOG.md` 3대 문서를 최신화합니다.
    - 작업 배포 파일은 항상 **`SEAT.ZIP`**으로 업로드합니다.
    - 구글 드라이브 지정 폴더(`1m-9Udv9vKzjBdIneSPc-2JpoRZLPsuUh`)에 기존 `SEAT.ZIP`이 이미 존재하면, 기존 파일을 **`SEATXX.ZIP`**(01, 02, 03... 순번)으로 이름을 변경(Rename)하여 보존한 후 최신 `SEAT.ZIP`을 업로드합니다.
+
+7. **로컬 서버(8300) 테스트 생략 & GitHub Pages(`docs/`) 자동 배포 (`2026-12-09`)**:
+   - 사용자 요청에 따라 로컬 서버(`server.py` 포트 8300) 기동/테스트는 생략하고, `py_compile` 및 `python build_github_pages.py`로 `docs/` 정적 번들을 생성한 뒤 `git push origin main`으로 GitHub Pages(`https://ma1783613-lang.github.io/air-seat/`)에 직접 반영합니다.
    - 배포 및 업로드 권한은 사용자가 전적으로 위임하였으므로 추가 허락 요청 없이 100% 무인 자동으로 수행합니다.
 
 ---
