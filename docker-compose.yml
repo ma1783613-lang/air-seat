@@ -1,0 +1,47 @@
+services:
+  air-seat-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: air-seat-app
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8300}:8300"
+    environment:
+      - PORT=8300
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8300/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # Optional: Automatic Let's Encrypt HTTPS Proxy (Domain support)
+  caddy:
+    image: caddy:2-alpine
+    container_name: air-seat-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN:-localhost}
+      - EMAIL=${EMAIL:-admin@example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      air-seat-app:
+        condition: service_healthy
+    profiles:
+      - https
+
+volumes:
+  caddy_data:
+  caddy_config:

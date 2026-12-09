@@ -1,0 +1,32 @@
+# ==============================================================================
+# AIR-SEAT Caddy Reverse Proxy & Automatic Let's Encrypt HTTPS Configuration
+# ==============================================================================
+{$DOMAIN:localhost} {
+    # Automatic HTTPS with Let's Encrypt (email optional)
+    email {$EMAIL:admin@example.com}
+
+    # Reverse proxy to AIR-SEAT FastAPI Container
+    reverse_proxy air-seat-app:8300 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # Security Headers
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    # Gzip / Zstd Compression
+    encode gzip zstd
+
+    # Logging
+    log {
+        output stdout
+        format console
+    }
+}

@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AIR-SEAT AR · 리얼리티 증강현실 기내 좌석 실측 체험</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <style>
+    :root {
+      --bg: #030712;
+      --panel: rgba(10, 19, 36, 0.86);
+      --border: rgba(148, 163, 184, 0.28);
+      --cyan: #38BDF8;
+      --gold: #F59E0B;
+      --emerald: #10B981;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: #F8FAFC;
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    #ar-cam-video {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; z-index: 1; background: #020617;
+    }
+    #ar-studio-bg {
+      position: fixed; inset: 0; z-index: 1; display: none;
+      background: radial-gradient(circle at 50% 35%, #1E293B 0%, #020617 75%);
+    }
+    #ar-gl-wrap {
+      position: fixed; inset: 0; z-index: 2; cursor: grab;
+    }
+    #ar-gl-wrap:active { cursor: grabbing; }
+
+    .glass {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .btn-pill {
+      padding: 7px 13px; border-radius: 999px; font-size: 12px; font-weight: 800;
+      border: 1px solid var(--border); background: rgba(30, 41, 59, 0.88); color: #F8FAFC;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .btn-pill:hover { border-color: var(--cyan); transform: translateY(-1px); }
+    .btn-pill.active {
+      background: linear-gradient(135deg, #2563EB, #0284C7);
+      border-color: #60A5FA; color: #FFF; box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+    }
+    .btn-pill.gold {
+      background: linear-gradient(135deg, #F59E0B, #D97706);
+      border-color: #FDE047; color: #000;
+    }
+    .btn-pill.ar-xr {
+      background: linear-gradient(135deg, #059669, #10B981);
+      border-color: #34D399; color: #FFF;
+    }
+
+    .top-hud {
+      position: fixed; top: 14px; left: 14px; right: 14px; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      flex-wrap: wrap; pointer-events: none;
+    }
+    .top-hud > * { pointer-events: auto; }
+    .hud-card {
+      border-radius: 16px; padding: 10px 16px;
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+
+    .bottom-hud {
+      position: fixed; bottom: 14px; left: 14px; right: 14px; z-index: 20;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+      flex-wrap: wrap; pointer-events: none;
+    }
+    .bottom-hud > * { pointer-events: auto; }
+    .ctrl-panel {
+      border-radius: 16px; padding: 12px 16px;
+      display: flex; flex-direction: column; gap: 9px; max-width: 780px; width: 100%;
+    }
+    .ctrl-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+
+    /* Center AR Reticle & Ruler HUD */
+    .ar-ruler-badge {
+      position: fixed; top: 86px; left: 50%; transform: translateX(-50%); z-index: 18;
+      border-radius: 999px; padding: 7px 16px; font-size: 12.5px; font-weight: 800;
+      display: flex; align-items: center; gap: 10px; pointer-events: none;
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
+    }
+    input[type="range"] { accent-color: #38BDF8; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <video id="ar-cam-video" autoplay playsinline muted></video>
+  <div id="ar-studio-bg"></div>
+  <div id="ar-gl-wrap"></div>
+
+  <!-- Top HUD -->
+  <header class="top-hud">
+    <div class="glass hud-card">
+      <a href="/" class="btn-pill gold">← 2D 배치도</a>
+      <div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-weight:900; font-size:15px;">📱 AIR-SEAT 리얼리티 AR (증강현실 좌석 실측)</span>
+          <span id="cam-status-pill" style="background:rgba(56,189,248,0.2); border:1px solid #38BDF8; color:#38BDF8; font-size:10.5px; font-weight:900; padding:2px 8px; border-radius:999px;">카메라 준비 중...</span>
+        </div>
+        <div id="ar-sub-info" style="font-size:12px; color:#CBD5E1; margin-top:2px;">
+          실제 공간 위에 1:1 비율로 기내 좌석과 무릎 레그룸을 겹쳐 봅니다 · 드래그: 회전 / 휠: 거리 조절
+        </div>
+      </div>
+    </div>
+
+    <div class="glass hud-card">
+      <button id="btn-start-cam" class="btn-pill active" onclick="startCameraPassthrough()">📷 카메라 AR</button>
+      <button id="btn-webxr-ar" class="btn-pill ar-xr" onclick="startWebXR()">🥽 WebXR 공간 배치</button>
+      <button class="btn-pill" onclick="captureArSnapshot()">📸 AR 인증샷 저장</button>
+    </div>
+  </header>
+
+  <!-- Live AR Measurement Pill -->
+  <div class="glass ar-ruler-badge" id="ar-ruler-badge">
+    <span style="color:#38BDF8;">📏 실측 피치:</span>
+    <b id="lbl-ar-pitch" style="color:#FBBF24;">83.8 cm (33")</b>
+    <span style="color:#64748B;">|</span>
+    <span style="color:#34D399;">무릎 여유: <b id="lbl-ar-knee">14.3 cm</b></span>
+  </div>
+
+  <!-- Bottom Controls -->
+  <footer class="bottom-hud">
+    <div class="glass ctrl-panel">
+      <div class="ctrl-row">
+        <span style="font-size:11px; font-weight:900; color:#94A3B8;">좌석 등급 선택 (1:1 실측):</span>
+        <button class="btn-pill" data-preset="eco31" onclick="selectSeatPreset('eco31')">31" 일반 LCC (78.7cm)</button>
+        <button class="btn-pill active" data-preset="ke33" onclick="selectSeatPreset('ke33')">33" 대한항공 이코노미 (83.8cm)</button>
+        <button class="btn-pill" data-preset="peco36" onclick="selectSeatPreset('peco36')">36" 프리미엄석 (91.4cm)</button>
+        <button class="btn-pill" data-preset="first83" onclick="selectSeatPreset('first83')">83" 코스모 스위트 2.0 (211cm)</button>
+      </div>
+      <div class="ctrl-row" style="justify-content:space-between;">
+        <div class="ctrl-row">
+          <button id="btn-ar-tray" class="btn-pill" onclick="toggleArTray()">🍽️ 트레이 펴기/접기</button>
+          <button id="btn-ar-recline" class="btn-pill" onclick="toggleArRecline()">🛋️ 리클라인</button>
+          <button class="btn-pill" onclick="resetArTransform()">🎯 정면 리셋</button>
+        </div>
+        <div class="ctrl-row" style="font-size:11.5px; color:#CBD5E1;">
+          <span>거리:</span>
+          <input id="slider-dist" type="range" min="90" max="260" value="155" oninput="updateArPlacement()" />
+          <span>높이:</span>
+          <input id="slider-height" type="range" min="-90" max="30" value="-42" oninput="updateArPlacement()" />
+        </div>
+      </div>
+    </div>
+  </footer>
+
+<script>
+// =========================================================================
+// 1. Camera Passthrough + Studio Fallback
+// =========================================================================
+const videoEl = document.getElementById('ar-cam-video');
+const studioBg = document.getElementById('ar-studio-bg');
+const camPill = document.getElementById('cam-status-pill');
+let activeStream = null;
+
+async function startCameraPassthrough() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    enableStudioFallback('브라우저 카메라 API 미지원 · 스튜디오 AR 모드');
+    return;
+  }
+  try {
+    if (activeStream) {
+      activeStream.getTracks().forEach(t => t.stop());
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    });
+    activeStream = stream;
+    videoEl.srcObject = stream;
+    videoEl.style.display = 'block';
+    studioBg.style.display = 'none';
+    camPill.textContent = '🟢 실시간 카메라 AR 활성';
+    camPill.style.borderColor = '#34D399';
+    camPill.style.color = '#34D399';
+  } catch (err) {
+    enableStudioFallback('카메라 권한 없음/미연결 · 3D 스튜디오 배경');
+  }
+}
+
+function enableStudioFallback(reasonText) {
+  videoEl.style.display = 'none';
+  studioBg.style.display = 'block';
+  camPill.textContent = reasonText;
+  camPill.style.borderColor = '#F59E0B';
+  camPill.style.color = '#FBBF24';
+}
+
+// =========================================================================
+// 2. Three.js Transparent AR Scene & 1:1 Scale Aircraft Seat Rig
+// =========================================================================
+const wrap = document.getElementById('ar-gl-wrap');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 50);
+camera.position.set(0, 0.35, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+renderer.xr.enabled = true;
+wrap.appendChild(renderer.domElement);
+
+const hemi = new THREE.HemisphereLight(0xFFFFFF, 0x334155, 1.15);
+scene.add(hemi);
+const dir = new THREE.DirectionalLight(0xFFFDF5, 1.35);
+dir.position.set(2, 4, 3);
+scene.add(dir);
+
+// AR Anchor Group (1:1 meters)
+const arRig = new THREE.Group();
+arRig.position.set(0, -0.42, -1.55);
+scene.add(arRig);
+
+// Floor Footprint Grid Ring (shows real seat footprint on real floor)
+const footprintRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.32, 0.36, 32),
+  new THREE.MeshBasicMaterial({ color: 0x38BDF8, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+);
+footprintRing.rotation.x = -Math.PI / 2;
+footprintRing.position.set(0, 0.01, 0);
+arRig.add(footprintRing);
+
+// Seat Materials
+const matEco = new THREE.MeshStandardMaterial({ color: 0x2B6CB0, roughness: 0.78 });
+const matCeladon = new THREE.MeshStandardMaterial({ color: 0x5AA9CF, roughness: 0.6 });
+const matCream = new THREE.MeshStandardMaterial({ color: 0xF3EFE6, roughness: 0.45 });
+const matShell = new THREE.MeshStandardMaterial({ color: 0xE2DFD7, roughness: 0.5 });
+const matDark = new THREE.MeshStandardMaterial({ color: 0x1E293B, roughness: 0.55 });
+const matWood = new THREE.MeshStandardMaterial({ color: 0x5C3A21, roughness: 0.35 });
+
+// IFE Screen Texture
+function createArIfeTex() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 320;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#061529'; ctx.fillRect(0, 0, 512, 320);
+  ctx.fillStyle = '#0F2C52'; ctx.fillRect(0, 0, 512, 44);
+  ctx.fillStyle = '#38BDF8'; ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('✈️ AIR-SEAT AR · KE081 ICN ➔ JFK', 18, 29);
+  ctx.strokeStyle = '#FBBF24'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
+  ctx.beginPath(); ctx.moveTo(60, 210); ctx.quadraticCurveTo(256, 85, 450, 175); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#FFFFFF'; ctx.font = '26px sans-serif'; ctx.fillText('✈️', 245, 138);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+const matIfe = new THREE.MeshBasicMaterial({ map: createArIfeTex() });
+
+// Build Front Seatback + My Seat Cushion + Ottoman + Ruler Line
+const frontSeatGroup = new THREE.Group();
+const frontBack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.76, 0.09), matEco);
+frontBack.position.set(0, 0.80, 0);
+const frontHeadrest = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.18, 0.10), matCream);
+frontHeadrest.position.set(0, 1.18, 0.01);
+const ifeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.20), matIfe);
+ifeMesh.position.set(0, 0.96, 0.055);
+const trayMesh = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.025, 0.28), matShell);
+trayMesh.position.set(0, 0.70, 0.18);
+trayMesh.visible = false;
+frontSeatGroup.add(frontBack, frontHeadrest, ifeMesh, trayMesh);
+arRig.add(frontSeatGroup);
+
+const mySeatGroup = new THREE.Group();
+const myCushion = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.48), matEco);
+myCushion.position.set(0, 0.44, 0);
+const myBack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.78, 0.10), matEco);
+myBack.position.set(0, 0.84, 0.24);
+myBack.rotation.x = 0.06;
+const ottomanMesh = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.42, 0.44), matCream);
+ottomanMesh.position.set(0, 0.21, -0.78);
+ottomanMesh.visible = false;
+const suiteShell = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.32, 1.65), matShell);
+suiteShell.position.set(0.46, 0.66, -0.45);
+suiteShell.visible = false;
+mySeatGroup.add(myCushion, myBack, ottomanMesh, suiteShell);
+arRig.add(mySeatGroup);
+
+// 3D AR Laser Pitch Ruler (between my seatback and front seatback)
+const rulerMat = new THREE.LineBasicMaterial({ color: 0x38BDF8 });
+const rulerGeo = new THREE.BufferGeometry().setFromPoints([
+  new THREE.Vector3(0, 0.56, 0.18),
+  new THREE.Vector3(0, 0.56, -0.84)
+]);
+const rulerLine = new THREE.Line(rulerGeo, rulerMat);
+arRig.add(rulerLine);
+
+const SEAT_PRESETS = {
+  eco31:   { pitchM: 0.787, pitchLabel: '78.7 cm (31")', knee: '9.2 cm',  mat: matEco,     suite: false },
+  ke33:    { pitchM: 0.838, pitchLabel: '83.8 cm (33")', knee: '14.3 cm', mat: matEco,     suite: false },
+  peco36:  { pitchM: 0.914, pitchLabel: '91.4 cm (36")', knee: '21.9 cm', mat: matCeladon, suite: false },
+  first83: { pitchM: 1.550, pitchLabel: '211 cm (83" 스위트)', knee: '85.0 cm+', mat: matCeladon, suite: true },
+};
+
+let curPreset = 'ke33', trayOpen = false, reclined = false;
+
+function selectSeatPreset(key) {
+  curPreset = key;
+  const cfg = SEAT_PRESETS[key];
+  document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === key));
+  document.getElementById('lbl-ar-pitch').textContent = cfg.pitchLabel;
+  document.getElementById('lbl-ar-knee').textContent = cfg.knee;
+
+  frontSeatGroup.position.z = -cfg.pitchM;
+  myCushion.material = cfg.mat;
+  myBack.material = cfg.mat;
+  frontBack.material = cfg.mat;
+  ottomanMesh.visible = cfg.suite;
+  suiteShell.visible = cfg.suite;
+
+  rulerGeo.setFromPoints([
+    new THREE.Vector3(0, 0.56, 0.15),
+    new THREE.Vector3(0, 0.56, -cfg.pitchM)
+  ]);
+}
+
+function toggleArTray() {
+  trayOpen = !trayOpen;
+  trayMesh.visible = trayOpen;
+  document.getElementById('btn-ar-tray').classList.toggle('active', trayOpen);
+}
+
+function toggleArRecline() {
+  reclined = !reclined;
+  const isSuite = SEAT_PRESETS[curPreset].suite;
+  myBack.rotation.x = reclined ? (isSuite ? 0.92 : 0.30) : 0.06;
+  document.getElementById('btn-ar-recline').classList.toggle('active', reclined);
+}
+
+function updateArPlacement() {
+  const dist = Number(document.getElementById('slider-dist').value) / 100;
+  const h = Number(document.getElementById('slider-height').value) / 100;
+  arRig.position.z = -dist;
+  arRig.position.y = h;
+}
+
+function resetArTransform() {
+  arRig.rotation.set(0, 0.32, 0);
+  document.getElementById('slider-dist').value = 155;
+  document.getElementById('slider-height').value = -42;
+  updateArPlacement();
+}
+
+// =========================================================================
+// 3. WebXR Immersive-AR Support (Android Chrome + HTTPS)
+// =========================================================================
+const xrBtn = document.getElementById('btn-webxr-ar');
+let xrSession = null;
+
+if (navigator.xr) {
+  navigator.xr.isSessionSupported('immersive-ar').then(supported => {
+    if (!supported) {
+      xrBtn.title = '현재 브라우저/HTTP 환경에서는 카메라 패스스루 AR로 동작합니다';
+    }
+  }).catch(() => {});
+}
+
+async function startWebXR() {
+  if (!navigator.xr) {
+    alert('이 브라우저는 WebXR 공간 인식을 지원하지 않아 실시간 카메라 AR 모드로 동작합니다.');
+    return;
+  }
+  try {
+    const supported = await navigator.xr.isSessionSupported('immersive-ar');
+    if (!supported) {
+      alert('WebXR 공간 배치 AR은 HTTPS 도메인 + ARCore 지원 모바일 Chrome에서 활성화됩니다. 현재는 카메라 패스스루 AR을 이용해 주세요.');
+      return;
+    }
+    xrSession = await navigator.xr.requestSession('immersive-ar', { optionalFeatures: ['local-floor', 'hit-test'] });
+    renderer.xr.setSession(xrSession);
+    xrSession.addEventListener('end', () => { xrSession = null; });
+  } catch (e) {
+    alert('WebXR 세션을 시작할 수 없습니다: ' + (e.message || e));
+  }
+}
+
+function captureArSnapshot() {
+  const out = document.createElement('canvas');
+  out.width = renderer.domElement.width;
+  out.height = renderer.domElement.height;
+  const ctx = out.getContext('2d');
+  if (videoEl.style.display !== 'none' && videoEl.readyState >= 2) {
+    ctx.drawImage(videoEl, 0, 0, out.width, out.height);
+  } else {
+    ctx.fillStyle = '#0B132B';
+    ctx.fillRect(0, 0, out.width, out.height);
+  }
+  ctx.drawImage(renderer.domElement, 0, 0);
+  const a = document.createElement('a');
+  a.download = `air-seat-ar-${curPreset}.png`;
+  a.href = out.toDataURL('image/png');
+  a.click();
+}
+
+// Drag to rotate seat rig
+let dragging = false, lx = 0, ly = 0;
+wrap.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  arRig.rotation.y += (e.clientX - lx) * 0.008;
+  arRig.rotation.x = Math.max(-0.35, Math.min(0.45, arRig.rotation.x + (e.clientY - ly) * 0.005));
+  lx = e.clientX; ly = e.clientY;
+});
+window.addEventListener('pointerup', () => { dragging = false; });
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+window.addEventListener('pagehide', () => {
+  if (activeStream) activeStream.getTracks().forEach(t => t.stop());
+  renderer.dispose();
+});
+
+resetArTransform();
+selectSeatPreset('ke33');
+startCameraPassthrough();
+
+renderer.setAnimationLoop(() => {
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

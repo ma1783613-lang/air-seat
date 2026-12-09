@@ -1,0 +1,1310 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AIR-SEAT · 대한항공 B777-300ER 3D 아바타 기내 탐험 & 시야각 시뮬레이터</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <style>
+    :root {
+      --bg: #040914;
+      --panel: rgba(10, 19, 36, 0.88);
+      --border: rgba(148, 163, 184, 0.25);
+      --cyan: #38BDF8;
+      --gold: #F59E0B;
+      --emerald: #10B981;
+      --text: #F8FAFC;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    #gl-wrap { position: fixed; inset: 0; z-index: 1; cursor: grab; }
+    #gl-wrap:active { cursor: grabbing; }
+
+    .glass {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+
+    /* Top HUD */
+    .top-hud {
+      position: fixed; top: 14px; left: 14px; right: 14px; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      flex-wrap: wrap; pointer-events: none;
+    }
+    .top-hud > * { pointer-events: auto; }
+    .hud-card {
+      border-radius: 16px; padding: 10px 16px;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .btn-pill {
+      padding: 7px 13px; border-radius: 999px; font-size: 12px; font-weight: 800;
+      border: 1px solid var(--border); background: rgba(30, 41, 59, 0.85); color: #F8FAFC;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .btn-pill:hover { border-color: var(--cyan); transform: translateY(-1px); }
+    .btn-pill.active {
+      background: linear-gradient(135deg, #2563EB, #0284C7);
+      border-color: #60A5FA; color: #FFF; box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+    }
+    .btn-pill.gold {
+      background: linear-gradient(135deg, #F59E0B, #D97706);
+      border-color: #FDE047; color: #000;
+    }
+
+    /* Seat Prompt Toast */
+    #seat-prompt {
+      position: fixed; bottom: 108px; left: 50%; transform: translateX(-50%); z-index: 25;
+      border-radius: 999px; padding: 10px 20px; font-size: 13px; font-weight: 800;
+      display: none; align-items: center; gap: 10px;
+      border: 1.5px solid var(--gold); background: rgba(10, 19, 36, 0.94);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+    }
+    #seat-prompt.show { display: flex; }
+
+    /* Bottom Control Bar */
+    .bottom-hud {
+      position: fixed; bottom: 14px; left: 14px; right: 14px; z-index: 20;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+      flex-wrap: wrap; pointer-events: none;
+    }
+    .bottom-hud > * { pointer-events: auto; }
+
+    /* Quick Teleport & Controls */
+    .ctrl-panel {
+      border-radius: 16px; padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 8px; max-width: 720px;
+    }
+    .ctrl-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+    /* 2D Mini-map */
+    .minimap-card {
+      border-radius: 16px; padding: 10px 12px; width: 220px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    #minimap-canvas {
+      width: 196px; height: 210px; border-radius: 10px;
+      background: #020617; border: 1px solid var(--border); cursor: pointer;
+    }
+    @media (max-width: 800px) {
+      .minimap-card { display: none; }
+    }
+
+    /* Mobile D-Pad */
+    .dpad {
+      display: grid; grid-template-columns: repeat(3, 34px); gap: 4px;
+    }
+    .dpad-btn {
+      width: 34px; height: 32px; border-radius: 8px; border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.9); color: #FFF; font-weight: 900; font-size: 13px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .dpad-btn:active { background: var(--cyan); color: #000; }
+  </style>
+</head>
+<body>
+  <div id="gl-wrap"></div>
+
+  <!-- Top HUD -->
+  <header class="top-hud">
+    <div class="glass hud-card">
+      <a href="/" class="btn-pill gold">← 2D 배치도</a>
+      <div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-weight:900; font-size:15px;">✈️ 대한항공 Boeing 777-300ER (277석 풀 스케일)</span>
+          <span style="background:rgba(16,185,129,0.2); border:1px solid #34D399; color:#34D399; font-size:10.5px; font-weight:900; padding:2px 8px; border-radius:999px;">3D 아바타 탐험</span>
+        </div>
+        <div id="hud-location" style="font-size:12px; color:#CBD5E1; margin-top:2px;">
+          현재 위치: <b style="color:#38BDF8;">전방 퍼스트 클래스 통로</b> · WASD/방향키로 이동, 좌석 클릭 시 착석
+        </div>
+      </div>
+    </div>
+
+    <div class="glass hud-card">
+      <button id="btn-cam-3rd" class="btn-pill active" onclick="setCameraMode('3rd')">🚶 3인칭 아바타 뷰</button>
+      <button id="btn-cam-1st" class="btn-pill" onclick="setCameraMode('1st')">👀 1인칭 시야각(POV)</button>
+      <button id="btn-mood-day" class="btn-pill active" onclick="setMood('day')">☀️ 주간</button>
+      <button id="btn-mood-sunset" class="btn-pill" onclick="setMood('sunset')">🌅 노을</button>
+      <button id="btn-mood-night" class="btn-pill" onclick="setMood('night')">🌙 야간 별빛</button>
+    </div>
+  </header>
+
+  <!-- Nearby / Seated Prompt -->
+  <div id="seat-prompt" class="glass">
+    <span id="seat-prompt-text">💺 29A (창문 없는 열) 근처입니다</span>
+    <button id="seat-prompt-btn" class="btn-pill gold" onclick="toggleSitNearest()">E · 착석하기</button>
+  </div>
+
+  <!-- 3D Seat Hover Tooltip -->
+  <div id="hover-seat-badge" class="glass" style="position:fixed; pointer-events:none; z-index:30; padding:6px 12px; border-radius:999px; font-size:12px; font-weight:800; display:none; border-color:#38BDF8; transform:translate(14px, -14px);"></div>
+
+  <!-- Bottom HUD -->
+  <footer class="bottom-hud">
+    <div class="glass ctrl-panel">
+      <div class="ctrl-row">
+        <span style="font-size:11px; font-weight:900; color:#94A3B8; margin-right:4px;">빠른 이동:</span>
+        <button class="btn-pill" onclick="teleportToSeat('1A')">👑 퍼스트 1A</button>
+        <button class="btn-pill" onclick="teleportToSeat('7A')">💼 비즈니스 7A</button>
+        <button class="btn-pill" onclick="teleportToSeat('12A')">💼 비즈니스 12A</button>
+        <button class="btn-pill" onclick="teleportToSeat('28A')">🚪 비상구 28A</button>
+        <button class="btn-pill" onclick="teleportToSeat('29A')">🧱 창문없음 29A</button>
+        <button class="btn-pill" onclick="teleportToSeat('32A')">🪽 날개위 32A</button>
+        <button class="btn-pill" onclick="teleportToSeat('51B')">🛫 후방 51B</button>
+      </div>
+      <div class="ctrl-row" style="justify-content:space-between;">
+        <div class="ctrl-row">
+          <button id="btn-recline" class="btn-pill" onclick="toggleRecline()">🛋️ 리클라인</button>
+          <button id="btn-tray" class="btn-pill" onclick="toggleTray()">🍽️ 트레이</button>
+          <button id="btn-shade" class="btn-pill" onclick="toggleShade()">🪟 셰이드 (0%)</button>
+          <button id="btn-reading" class="btn-pill" onclick="toggleReadingLight()">💡 독서등</button>
+          <button id="btn-bins" class="btn-pill" onclick="toggleOverheadBins()">🧳 짐칸</button>
+          <button id="btn-npc" class="btn-pill active" onclick="toggleNpcs()">👥 승무원/승객</button>
+          <button id="btn-suite-door" class="btn-pill" onclick="toggleSuiteDoor()">🚪 스위트 도어</button>
+          <button class="btn-pill" onclick="setViewAngle('front')">👀 정면</button>
+          <button class="btn-pill" onclick="setViewAngle('window')">🪟 창문</button>
+          <button class="btn-pill" onclick="setViewAngle('legroom')">📐 무릎</button>
+          <button id="btn-stand" class="btn-pill gold" style="display:none;" onclick="standUp()">🚶 일어나기 (E)</button>
+        </div>
+        <div class="dpad" title="이동 패드 (WASD / 방향키)">
+          <div></div>
+          <button class="dpad-btn" onpointerdown="moveInput.fwd=1" onpointerup="moveInput.fwd=0" onpointerleave="moveInput.fwd=0">▲</button>
+          <div></div>
+          <button class="dpad-btn" onpointerdown="moveInput.left=1" onpointerup="moveInput.left=0" onpointerleave="moveInput.left=0">◀</button>
+          <button class="dpad-btn" onpointerdown="moveInput.back=1" onpointerup="moveInput.back=0" onpointerleave="moveInput.back=0">▼</button>
+          <button class="dpad-btn" onpointerdown="moveInput.right=1" onpointerup="moveInput.right=0" onpointerleave="moveInput.right=0">▶</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass minimap-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:900;">
+        <span style="color:#38BDF8;">📍 KE B777-300ER 미니맵</span>
+        <span style="color:#94A3B8;">클릭 이동</span>
+      </div>
+      <canvas id="minimap-canvas" width="196" height="210"></canvas>
+    </div>
+  </footer>
+
+<script>
+// =========================================================================
+// 1. Three.js PBR Scene, Sky, Lighting & Procedural Aviation Textures
+// =========================================================================
+const wrap = document.getElementById('gl-wrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x60A5FA);
+scene.fog = new THREE.FogExp2(0x93C5FD, 0.0045);
+
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.06, 260);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
+renderer.outputEncoding = THREE.sRGBEncoding;
+wrap.appendChild(renderer.domElement);
+
+// Procedural PBR Textures
+function makeWeaveTex(baseHex, accentHex, repeatX = 4, repeatY = 4) {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 256;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = accentHex;
+  for (let y = 0; y < 256; y += 4) {
+    for (let x = 0; x < 256; x += 4) {
+      if ((x + y) % 8 === 0) ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeatX, repeatY);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+
+function makeJogakboBulkheadTex() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 512;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#E5E7EB';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 3;
+  const blocks = [
+    [0,0,180,220,'#E2E8F0'], [180,0,160,150,'#DCE7EF'], [340,0,172,220,'#E5E7EB'],
+    [0,220,180,292,'#DCE7EF'], [180,150,160,190,'#EAECEF'], [180,340,160,172,'#D5E3EC'], [340,220,172,292,'#E2E8F0']
+  ];
+  blocks.forEach(([x,y,w,h,c]) => {
+    ctx.fillStyle = c; ctx.fillRect(x,y,w,h); ctx.strokeRect(x,y,w,h);
+  });
+  // Subtle Korean Air emblem text
+  ctx.fillStyle = '#0F4C81';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('KOREAN AIR · B777-300ER', 256, 256);
+  const t = new THREE.CanvasTexture(cv);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+
+function makeIfeTexture(labelText, isFirst = false) {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 320;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 512, 320);
+  g.addColorStop(0, '#041226'); g.addColorStop(1, '#0D294D');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 320);
+  ctx.fillStyle = '#0F2E54'; ctx.fillRect(0, 0, 512, 42);
+  ctx.fillStyle = '#38BDF8'; ctx.font = 'bold 17px sans-serif';
+  ctx.fillText('KE081 · ICN ➔ JFK · ' + labelText, 18, 27);
+  ctx.strokeStyle = 'rgba(56,189,248,0.22)'; ctx.lineWidth = 1;
+  for (let x = 40; x < 512; x += 64) { ctx.beginPath(); ctx.moveTo(x, 42); ctx.lineTo(x, 260); ctx.stroke(); }
+  for (let y = 70; y < 260; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
+  ctx.strokeStyle = '#FBBF24'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
+  ctx.beginPath(); ctx.moveTo(70, 210); ctx.quadraticCurveTo(256, 85, 440, 175); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#FFFFFF'; ctx.font = '24px sans-serif'; ctx.fillText('✈️', 248, 138);
+  ctx.fillStyle = '#08172C'; ctx.fillRect(0, 265, 512, 55);
+  ctx.fillStyle = '#E2E8F0'; ctx.font = 'bold 15px monospace';
+  ctx.fillText(isFirst ? '37,000 FT | 915 KM/H | 24" KOSMO 4K' : '37,000 FT | 915 KM/H | 03H 45M LEFT', 18, 298);
+  const t = new THREE.CanvasTexture(cv);
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+
+// Materials (Korean Air PriestmanGoode Inspired Palette)
+const matCarpet = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#1E293B', '#0F172A', 18, 60), roughness: 0.92 });
+const matWall = new THREE.MeshStandardMaterial({ color: 0xECEFF4, roughness: 0.6, metalness: 0.04 });
+const matBulkhead = new THREE.MeshStandardMaterial({ map: makeJogakboBulkheadTex(), roughness: 0.55 });
+const matFirstLeather = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#F3EFE6', '#E4DEC9', 3, 3), roughness: 0.45 });
+const matCeladonSeat = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#5AA9CF', '#4997BD', 4, 4), roughness: 0.72 });
+const matEcoBlue = new THREE.MeshStandardMaterial({ map: makeWeaveTex('#2B6CB0', '#235A96', 4, 4), roughness: 0.82 });
+const matHeadrestWhite = new THREE.MeshStandardMaterial({ color: 0xF8FAFC, roughness: 0.7 });
+const matShellBeige = new THREE.MeshStandardMaterial({ color: 0xE2DFD7, roughness: 0.5, metalness: 0.08 });
+const matWoodTrim = new THREE.MeshStandardMaterial({ color: 0x5C3A21, roughness: 0.35, metalness: 0.1 });
+const matMetal = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, roughness: 0.25, metalness: 0.85 });
+const matDarkPlastic = new THREE.MeshStandardMaterial({ color: 0x1E293B, roughness: 0.5, metalness: 0.2 });
+const matIfeFirst = new THREE.MeshBasicMaterial({ map: makeIfeTexture('FIRST 24"', true) });
+const matIfeStd = new THREE.MeshBasicMaterial({ map: makeIfeTexture('MOVING MAP', false) });
+const matGlass = new THREE.MeshPhysicalMaterial({ color: 0x0B1528, transparent: true, opacity: 0.08, roughness: 0.06, metalness: 0.1 });
+
+// Lighting
+const hemiLight = new THREE.HemisphereLight(0xE0F2FE, 0x1E293B, 1.05);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xFFFDF2, 1.45);
+sunLight.position.set(-14, 9, 4);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+scene.add(sunLight);
+
+const cabinCoveLights = [];
+for (let z = -34; z <= 2; z += 4.5) {
+  const pl = new THREE.PointLight(0xBAE6FD, 0.55, 8.5);
+  pl.position.set(0, 2.28, z);
+  scene.add(pl);
+  cabinCoveLights.push(pl);
+}
+
+// =========================================================================
+// 2. Full B777-300ER Fuselage Shell, Window Cutouts, Wing, GE90 Engine & Clouds
+//    Cabin length: z = +2.5 (Cockpit bulkhead) to z = -35.5 (Rear galley)
+//    Cabin half-width: X in [-2.85, +2.85], Aisles at X = -1.10 and X = +1.10
+// =========================================================================
+const CABIN_W = 5.70;
+const HALF_W = CABIN_W / 2;
+const Z_START = 2.5;
+const Z_END = -52.5;
+const CABIN_LEN = Z_START - Z_END;
+const Z_MID = (Z_START + Z_END) / 2;
+
+const readingSpot = new THREE.SpotLight(0xFFF3C4, 0, 3.2, Math.PI / 5, 0.45, 1);
+scene.add(readingSpot);
+scene.add(readingSpot.target);
+
+// Floor
+const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(CABIN_W, CABIN_LEN), matCarpet);
+floorMesh.rotation.x = -Math.PI / 2;
+floorMesh.position.set(0, 0, Z_MID);
+floorMesh.receiveShadow = true;
+scene.add(floorMesh);
+
+// Curved Ceiling & Overhead Stowage Bins
+const ceilingMesh = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, CABIN_LEN), matWall);
+ceilingMesh.position.set(0, 2.48, Z_MID);
+scene.add(ceilingMesh);
+
+const coveStripMat = new THREE.MeshBasicMaterial({ color: 0x7DD3FC });
+[-1.45, 1.45].forEach(x => {
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, CABIN_LEN), coveStripMat);
+  strip.position.set(x, 2.40, Z_MID);
+  scene.add(strip);
+});
+
+const overheadBins = [];
+[-2.20, 2.20].forEach(x => {
+  const bin = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.44, CABIN_LEN), matShellBeige);
+  bin.position.set(x, 2.02, Z_MID);
+  bin.rotation.z = x < 0 ? -0.22 : 0.22;
+  scene.add(bin);
+  overheadBins.push({ mesh: bin, baseY: 2.02, baseRot: bin.rotation.z, side: x < 0 ? -1 : 1 });
+});
+// Center overhead bins
+const centerBin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.36, CABIN_LEN - 5), matShellBeige);
+centerBin.position.set(0, 2.15, Z_MID - 2);
+scene.add(centerBin);
+
+// Front Cockpit Bulkhead & Rear Bulkhead
+const frontBulk = new THREE.Mesh(new THREE.BoxGeometry(CABIN_W, 2.5, 0.14), matBulkhead);
+frontBulk.position.set(0, 1.25, Z_START);
+scene.add(frontBulk);
+const rearBulk = new THREE.Mesh(new THREE.BoxGeometry(CABIN_W, 2.5, 0.14), matBulkhead);
+rearBulk.position.set(0, 1.25, Z_END);
+scene.add(rearBulk);
+
+// Sidewalls with REAL Oval Window Cutouts (except Missing Window at Row 29!)
+// Windows are spaced along Z; we build modular 0.85m wall panels with or without oval aperture
+function createWallPanel(hasWindow) {
+  const shp = new THREE.Shape();
+  shp.moveTo(-0.425, 0);
+  shp.lineTo(0.425, 0);
+  shp.lineTo(0.425, 2.15);
+  shp.lineTo(-0.425, 2.15);
+  shp.closePath();
+
+  if (hasWindow) {
+    const hole = new THREE.Path();
+    const rx = 0.145, ry = 0.21, cy = 1.16;
+    hole.moveTo(0, cy - ry);
+    hole.bezierCurveTo(rx, cy - ry, rx, cy + ry, 0, cy + ry);
+    hole.bezierCurveTo(-rx, cy + ry, -rx, cy - ry, 0, cy - ry);
+    shp.holes.push(hole);
+  }
+  const geo = new THREE.ExtrudeGeometry(shp, { depth: 0.08, bevelEnabled: false });
+  return geo;
+}
+
+const geoWinWall = createWallPanel(true);
+const geoSolidWall = createWallPanel(false);
+const ROW29_Z = -25.2; // Row 29 missing window blank wall!
+
+for (let z = Z_START - 0.5; z >= Z_END + 0.5; z -= 0.85) {
+  const isGalleyZone = (z < -3.0 && z > -5.8) || (z < -12.6 && z > -14.5) || (z < -18.8 && z > -22.2) || (z < -34.6 && z > -36.9);
+  const isRow29Missing = Math.abs(z - ROW29_Z) < 0.65;
+  const hasWin = !isGalleyZone && !isRow29Missing;
+
+  [-HALF_W, HALF_W - 0.08].forEach((wx, sideIdx) => {
+    const wall = new THREE.Mesh(hasWin ? geoWinWall : geoSolidWall, matWall);
+    wall.rotation.y = Math.PI / 2;
+    wall.position.set(wx, 0, z);
+    scene.add(wall);
+
+    if (hasWin) {
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.44), matGlass);
+      glass.rotation.y = sideIdx === 0 ? Math.PI / 2 : -Math.PI / 2;
+      glass.position.set(sideIdx === 0 ? -HALF_W + 0.04 : HALF_W - 0.04, 1.16, z);
+      scene.add(glass);
+    }
+  });
+}
+
+// Exterior Left & Right Boeing 777-300ER Swept Wings + Giant GE90 Engines
+function buildWingAndEngine(side) {
+  const grp = new THREE.Group();
+  const wing = new THREE.Mesh(
+    new THREE.BoxGeometry(19, 0.28, 7.8),
+    new THREE.MeshStandardMaterial({ color: 0xE2E8F0, roughness: 0.3, metalness: 0.45 })
+  );
+  wing.position.set(side * 12.2, 0.35, -28.5);
+  wing.rotation.y = side * -0.28;
+  wing.rotation.z = side * 0.045;
+  grp.add(wing);
+
+  // Raked Wingtip
+  const tip = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 0.18, 2.2),
+    new THREE.MeshStandardMaterial({ color: 0x0F4C81, roughness: 0.3, metalness: 0.4 })
+  );
+  tip.position.set(side * 22.0, 1.15, -31.8);
+  tip.rotation.y = side * -0.35;
+  tip.rotation.z = side * 0.14;
+  grp.add(tip);
+
+  // Giant GE90 Engine Cowling (visible from Economy Row 28~32!)
+  const eng = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.45, 1.35, 4.6, 28),
+    new THREE.MeshStandardMaterial({ color: 0x0F4C81, roughness: 0.3, metalness: 0.5 })
+  );
+  eng.rotation.x = Math.PI / 2;
+  eng.position.set(side * 7.4, -0.3, -23.5);
+  grp.add(eng);
+
+  const intake = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.47, 1.47, 0.35, 28),
+    matMetal
+  );
+  intake.rotation.x = Math.PI / 2;
+  intake.position.set(side * 7.4, -0.3, -21.1);
+  grp.add(intake);
+
+  scene.add(grp);
+}
+buildWingAndEngine(-1);
+buildWingAndEngine(1);
+
+// 3D Cruising Clouds Outside
+const clouds = [];
+const cloudGeo = new THREE.DodecahedronGeometry(3.2, 1);
+const cloudMat = new THREE.MeshLambertMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.9 });
+for (let i = 0; i < 65; i++) {
+  const side = i % 2 === 0 ? -1 : 1;
+  const c = new THREE.Mesh(cloudGeo, cloudMat);
+  c.position.set(side * (9 + Math.random() * 55), -5 - Math.random() * 6, -55 + Math.random() * 90);
+  c.scale.set(1.6 + Math.random() * 2.5, 0.5 + Math.random() * 0.4, 1.6 + Math.random() * 2.5);
+  scene.add(c);
+  clouds.push(c);
+}
+
+// =========================================================================
+// 3. Build Realistic Cabin Zones (First, Galley, Prestige, Mid Galley, Economy)
+// =========================================================================
+const SEATS = []; // All interactive seats
+const SEAT_HIT_MESHES = [];
+const firstDoors = [];
+const interactiveTrays = [];
+
+// Overhead Row Placards & Curved Fuselage Ribs
+function addRowPlacard(rowNum, zPos, colorHex = '#38BDF8') {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 48;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#0F172A'; ctx.fillRect(0, 0, 128, 48);
+  ctx.strokeStyle = colorHex; ctx.lineWidth = 3; ctx.strokeRect(2, 2, 124, 44);
+  ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(`ROW ${rowNum}`, 64, 33);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.encoding = THREE.sRGBEncoding;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+  [-1.05, 1.05].forEach(ax => {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.14), mat);
+    sign.position.set(ax, 2.15, zPos);
+    scene.add(sign);
+  });
+}
+
+// Structural Curved Cabin Ribs along Ceiling
+for (let rz = Z_START - 1.0; rz >= Z_END + 1.0; rz -= 2.55) {
+  const rib = new THREE.Mesh(
+    new THREE.TorusGeometry(2.85, 0.03, 8, 28, Math.PI),
+    matShellBeige
+  );
+  rib.position.set(0, 0.1, rz);
+  scene.add(rib);
+}
+
+function addExitDoor(zPos, labelText) {
+  [-HALF_W + 0.06, HALF_W - 0.06].forEach((dx, idx) => {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.92, 0.95), matShellBeige);
+    door.position.set(dx, 0.96, zPos);
+    scene.add(door);
+
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.14, 0.38),
+      new THREE.MeshBasicMaterial({ color: 0x10B981 })
+    );
+    sign.position.set(dx + (idx === 0 ? 0.08 : -0.08), 2.02, zPos);
+    scene.add(sign);
+  });
+}
+
+function addGalleyModule(zCenter) {
+  // Left & Right Galley Counters + Stainless Trolleys
+  [-2.15, 2.15].forEach(gx => {
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.95, 1.35), matShellBeige);
+    counter.position.set(gx, 0.98, zCenter);
+    scene.add(counter);
+    const cart = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.95, 0.85), matMetal);
+    cart.position.set(gx > 0 ? gx - 0.38 : gx + 0.38, 0.48, zCenter);
+    scene.add(cart);
+  });
+  // Center Lavatory Enclosure
+  const lav = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.05, 1.45), matBulkhead);
+  lav.position.set(0, 1.03, zCenter);
+  scene.add(lav);
+}
+
+// --- ZONE 1: FIRST CLASS · KOSMO SUITE 2.0 (1-2-1, Rows 1-2, z = +0.5, -1.75) ---
+function createFirstSuite(row, col, xPos, zPos) {
+  const g = new THREE.Group();
+  g.position.set(xPos, 0, zPos);
+
+  // High Privacy Suite Enclosure (1.38m)
+  const wallBack = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.38, 0.08), matShellBeige);
+  wallBack.position.set(0, 0.69, -0.92);
+  const wallSideOut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.38, 1.85), matShellBeige);
+  wallSideOut.position.set(col === 'A' ? -0.46 : 0.46, 0.69, 0);
+  const wallAisle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.38, 1.15), matShellBeige);
+  wallAisle.position.set(col === 'A' ? 0.46 : -0.46, 0.69, -0.35);
+
+  // Sliding Privacy Door (Animated!)
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.32, 0.72), matWoodTrim);
+  door.position.set(col === 'A' ? 0.46 : -0.46, 0.66, 0.52);
+  firstDoors.push(door);
+
+  // Plush Cream & Celadon Leather Seat + Ottoman
+  const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.58), matFirstLeather);
+  cushion.position.set(0, 0.44, 0.18);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.88, 0.14), matCeladonSeat);
+  back.position.set(0, 0.86, 0.48);
+  back.rotation.x = 0.08;
+  const ottoman = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 0.46), matFirstLeather);
+  ottoman.position.set(0, 0.21, -0.62);
+
+  // 24" 4K Widescreen IFE
+  const ifeFrame = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.03), matDarkPlastic);
+  ifeFrame.position.set(0, 1.02, -0.86);
+  const ifeScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.32), matIfeFirst);
+  ifeScreen.position.set(0, 1.02, -0.84);
+
+  // Cocktail Wood Table
+  const table = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.03, 0.34), matWoodTrim);
+  table.position.set(0, 0.72, -0.30);
+  table.visible = false;
+  interactiveTrays.push(table);
+
+  g.add(wallBack, wallSideOut, wallAisle, door, cushion, back, ottoman, ifeFrame, ifeScreen, table);
+  scene.add(g);
+
+  const code = `${row}${col}`;
+  cushion.userData.seatCode = code;
+  back.userData.seatCode = code;
+  SEAT_HIT_MESHES.push(cushion, back);
+
+  SEATS.push({
+    code, row, col, classKey: 'first',
+    className: 'First (코스모 스위트 2.0)', x: xPos, z: zPos + 0.12,
+    isMissingWin: false, isExit: false, trayMesh: table, backMesh: back, defaultBackRot: 0.08, seatY: 0.48
+  });
+}
+
+[1, 2].forEach((row, idx) => {
+  const z = 0.5 - idx * 2.15;
+  addRowPlacard(row, z, '#FB7185');
+  createFirstSuite(row, 'A', -2.18, z);
+  createFirstSuite(row, 'D', -0.48, z);
+  createFirstSuite(row, 'E', 0.48, z);
+  createFirstSuite(row, 'J', 2.18, z);
+});
+
+// Front Galley & Exit Door 1
+addExitDoor(-3.6, 'EXIT 1');
+addGalleyModule(-4.5);
+
+// --- ZONE 2: PRESTIGE CLASS · PRESTIGE SUITES (2-2-2, Rows 7-10) ---
+function createPrestigeSeat(row, col, xPos, zPos) {
+  const g = new THREE.Group();
+  g.position.set(xPos, 0, zPos);
+
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(0.64, 1.16, 0.09), matShellBeige);
+  shell.position.set(0, 0.58, -0.82);
+  const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.12, 0.52), matCeladonSeat);
+  cushion.position.set(0, 0.44, 0.08);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.78, 0.12), matCeladonSeat);
+  back.position.set(0, 0.82, 0.36);
+  back.rotation.x = 0.07;
+  const footrest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.34), matDarkPlastic);
+  footrest.position.set(0, 0.19, -0.60);
+
+  const ife = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.25), matIfeStd);
+  ife.position.set(0, 0.96, -0.77);
+
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.30), matWoodTrim);
+  tray.position.set(0, 0.72, -0.28);
+  tray.visible = false;
+  interactiveTrays.push(tray);
+
+  g.add(shell, cushion, back, footrest, ife, tray);
+  scene.add(g);
+
+  const code = `${row}${col}`;
+  cushion.userData.seatCode = code;
+  back.userData.seatCode = code;
+  SEAT_HIT_MESHES.push(cushion, back);
+
+  SEATS.push({
+    code, row, col, classKey: 'business',
+    className: 'Prestige (프레스티지 스위트)', x: xPos, z: zPos + 0.05,
+    isMissingWin: false, isExit: false, trayMesh: tray, backMesh: back, defaultBackRot: 0.07, seatY: 0.48
+  });
+}
+
+[7, 8, 9, 10].forEach((row, idx) => {
+  const z = -6.5 - idx * 1.72;
+  addRowPlacard(row, z, '#60A5FA');
+  createPrestigeSeat(row, 'A', -2.32, z);
+  createPrestigeSeat(row, 'B', -1.68, z);
+  createPrestigeSeat(row, 'D', -0.34, z);
+  createPrestigeSeat(row, 'E', 0.34, z);
+  createPrestigeSeat(row, 'H', 1.68, z);
+  createPrestigeSeat(row, 'J', 2.32, z);
+});
+
+// Exit Door 2 + Prestige Rows 11, 12, 14
+addExitDoor(-13.6, 'EXIT 2');
+[11, 12, 14].forEach((row, idx) => {
+  const z = -15.0 - idx * 1.72;
+  addRowPlacard(row, z, '#60A5FA');
+  createPrestigeSeat(row, 'A', -2.32, z);
+  createPrestigeSeat(row, 'B', -1.68, z);
+  createPrestigeSeat(row, 'D', -0.34, z);
+  createPrestigeSeat(row, 'E', 0.34, z);
+  createPrestigeSeat(row, 'H', 1.68, z);
+  createPrestigeSeat(row, 'J', 2.32, z);
+});
+
+// Mid Galley 2 & Bulkhead
+addGalleyModule(-20.2);
+const midBulk = new THREE.Mesh(new THREE.BoxGeometry(CABIN_W, 2.25, 0.10), matBulkhead);
+midBulk.position.set(0, 1.12, -21.8);
+scene.add(midBulk);
+
+// --- ZONE 3: NEW ECONOMY CLASS (3-3-3, Rows 28-53 FULL) ---
+const matSafetyYellow = new THREE.MeshStandardMaterial({ color: 0xFACC15, roughness: 0.35 });
+function createEconomySeat(row, col, xPos, zPos, isExit, isMissingWin) {
+  const g = new THREE.Group();
+  g.position.set(xPos, 0, zPos);
+
+  const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.10, 0.44), matEcoBlue);
+  cushion.position.set(0, 0.43, 0.02);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.72, 0.09), matEcoBlue);
+  back.position.set(0, 0.80, 0.24);
+  back.rotation.x = 0.06;
+  const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.10), matHeadrestWhite);
+  headrest.position.set(0, 1.15, 0.25);
+
+  // Armrests & Under-seat IFE / Power Box
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.38), matDarkPlastic);
+  armL.position.set(-0.22, 0.60, 0.02);
+  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.38), matDarkPlastic);
+  armR.position.set(0.22, 0.60, 0.02);
+  const ifeBox = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.24), matDarkPlastic);
+  ifeBox.position.set(0.10, 0.05, 0.02);
+
+  // Rear IFE screen + Magazine Pocket + Safety Card
+  const ife = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.18), matIfeStd);
+  ife.position.set(0, 0.96, 0.29);
+  const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.20, 0.025), matDarkPlastic);
+  pocket.position.set(0, 0.57, 0.28);
+  const safety = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.01), matSafetyYellow);
+  safety.position.set(0, 0.63, 0.295);
+
+  // Folding tray table in front of this passenger
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.26), matShellBeige);
+  tray.position.set(0, 0.70, -0.26);
+  tray.visible = false;
+  interactiveTrays.push(tray);
+
+  g.add(cushion, back, headrest, armL, armR, ifeBox, ife, pocket, safety, tray);
+  scene.add(g);
+
+  const code = `${row}${col}`;
+  cushion.userData.seatCode = code;
+  back.userData.seatCode = code;
+  SEAT_HIT_MESHES.push(cushion, back);
+
+  SEATS.push({
+    code, row, col, classKey: 'eco',
+    className: isExit ? 'Economy 비상구석 (광폭 피치)' : 'Economy (뉴 이코노미 3-3-3)',
+    x: xPos, z: zPos,
+    isMissingWin, isExit, trayMesh: tray, backMesh: back, defaultBackRot: 0.06, seatY: 0.46
+  });
+}
+
+const ecoCols = [
+  ['A', -2.42], ['B', -1.92], ['C', -1.42],
+  ['D', -0.50], ['E', 0.00], ['F', 0.50],
+  ['G', 1.42], ['H', 1.92], ['J', 2.42]
+];
+
+// Forward Economy Block: Rows 28-39
+for (let row = 28; row <= 39; row++) {
+  const z = (row === 28) ? -23.1 : (-25.2 - (row - 29) * 0.86);
+  const isExit = (row === 28);
+  if ([28, 29, 32, 35, 39].includes(row)) {
+    addRowPlacard(row, z, row === 29 ? '#F87171' : (row === 28 ? '#34D399' : '#38BDF8'));
+  }
+  ecoCols.forEach(([col, x]) => {
+    const isMissingWin = (row === 29 && (col === 'A' || col === 'J'));
+    createEconomySeat(row, col, x, z, isExit, isMissingWin);
+  });
+}
+
+// Exit Door 3 & Mid-Rear Lavatories
+addExitDoor(-35.6, 'EXIT 3');
+addGalleyModule(-35.8);
+
+// Rear Economy Block: Rows 40-53 (with fuselage tapering 2-3-2 at 51-52 and 3 at 53!)
+for (let row = 40; row <= 53; row++) {
+  const z = -37.8 - (row - 40) * 0.86;
+  const isExit = (row === 40);
+  if ([40, 45, 50, 53].includes(row)) {
+    addRowPlacard(row, z, isExit ? '#34D399' : '#38BDF8');
+  }
+  let cols = ecoCols;
+  if (row === 51 || row === 52) {
+    cols = ecoCols.filter(([c]) => c !== 'A' && c !== 'J');
+  } else if (row === 53) {
+    cols = ecoCols.filter(([c]) => ['D', 'E', 'F'].includes(c));
+  }
+  cols.forEach(([col, x]) => createEconomySeat(row, col, x, z, isExit, false));
+}
+
+// Cabin Crew & Sample Passengers NPC Group (Toggleable)
+const npcGroup = new THREE.Group();
+function addNpcPerson(x, z, rotY, isCrew = false, seated = false) {
+  const p = new THREE.Group();
+  const suitMat = new THREE.MeshStandardMaterial({ color: isCrew ? 0x5AA9CF : 0x475569, roughness: 0.7 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xF1C27D, roughness: 0.6 });
+  const torsoN = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.48, 0.20), suitMat);
+  torsoN.position.set(0, seated ? 0.82 : 1.18, 0);
+  const headN = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 12), skinMat);
+  headN.position.set(0, seated ? 1.18 : 1.54, 0);
+  if (!seated) {
+    const legsN = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.88, 0.18), matDarkPlastic);
+    legsN.position.set(0, 0.44, 0);
+    p.add(legsN);
+  }
+  p.add(torsoN, headN);
+  p.position.set(x, 0, z);
+  p.rotation.y = rotY;
+  npcGroup.add(p);
+}
+addNpcPerson(-1.45, -3.5, 0.3, true, false);  // Front Galley Cabin Crew
+addNpcPerson(1.45, -19.2, -0.3, true, false); // Mid Galley Cabin Crew
+addNpcPerson(-0.48, 0.62, 0, false, true);    // First 1D Passenger
+addNpcPerson(1.68, -8.17, 0, false, true);    // Prestige 8H Passenger
+addNpcPerson(-1.92, -26.06, 0, false, true);  // Economy 30B Passenger
+addNpcPerson(0.50, -39.52, 0, false, true);   // Economy 42F Passenger
+scene.add(npcGroup);
+
+// =========================================================================
+// 4. 3D "나" (Articulated Passenger Avatar with Walk & Sit Animations)
+// =========================================================================
+const avatar = new THREE.Group();
+const matSkin = new THREE.MeshStandardMaterial({ color: 0xF1C27D, roughness: 0.6 });
+const matHair = new THREE.MeshStandardMaterial({ color: 0x1E1B18, roughness: 0.8 });
+const matJacket = new THREE.MeshStandardMaterial({ color: 0x1D4ED8, roughness: 0.7 });
+const matPants = new THREE.MeshStandardMaterial({ color: 0x1E293B, roughness: 0.8 });
+const matShoes = new THREE.MeshStandardMaterial({ color: 0x090D16, roughness: 0.4 });
+
+// Pelvis / Torso
+const hips = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.20), matPants);
+hips.position.set(0, 0.88, 0);
+const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.22), matJacket);
+torso.position.set(0, 1.18, 0);
+const headGroup = new THREE.Group();
+headGroup.position.set(0, 1.56, 0);
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 16), matSkin);
+const hair = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), matHair);
+hair.position.set(0, 0.015, 0.01);
+headGroup.add(head, hair);
+
+// Articulated Limbs
+function makeLimb(w, h, d, mat, yOffset) {
+  const pivot = new THREE.Group();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  mesh.position.set(0, yOffset, 0);
+  mesh.castShadow = true;
+  pivot.add(mesh);
+  return pivot;
+}
+
+const armL = makeLimb(0.10, 0.44, 0.10, matJacket, -0.20);
+armL.position.set(-0.24, 1.38, 0);
+const armR = makeLimb(0.10, 0.44, 0.10, matJacket, -0.20);
+armR.position.set(0.24, 1.38, 0);
+
+const thighL = makeLimb(0.13, 0.42, 0.14, matPants, -0.20);
+thighL.position.set(-0.09, 0.84, 0);
+const shinL = makeLimb(0.11, 0.42, 0.12, matPants, -0.21);
+shinL.position.set(0, -0.40, 0);
+const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.22), matShoes);
+shoeL.position.set(0, -0.41, -0.04);
+shinL.add(shoeL);
+thighL.add(shinL);
+
+const thighR = makeLimb(0.13, 0.42, 0.14, matPants, -0.20);
+thighR.position.set(0.09, 0.84, 0);
+const shinR = makeLimb(0.11, 0.42, 0.12, matPants, -0.21);
+shinR.position.set(0, -0.40, 0);
+const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.22), matShoes);
+shoeR.position.set(0, -0.41, -0.04);
+shinR.add(shoeR);
+thighR.add(shinR);
+
+avatar.add(hips, torso, headGroup, armL, armR, thighL, thighR);
+avatar.position.set(-1.05, 0, 1.2); // Start in Left Front Aisle (First Class)
+scene.add(avatar);
+
+// =========================================================================
+// 5. Player Movement, Collision, Seat Sitting & Camera Controller
+// =========================================================================
+const state = {
+  camMode: '3rd', // '3rd' or '1st'
+  seatedSeat: null,
+  nearbySeat: null,
+  yaw: 0, // 0 = looking towards cockpit (+Z) or tail (-Z)? Let's make yaw=0 look -Z (down the aisle towards tail)
+  pitch: -0.08,
+  walkPhase: 0,
+  trayOpen: false,
+  shadeIdx: 0,
+  suiteDoorClosed: false,
+  reclined: false,
+};
+
+const keys = {};
+const moveInput = { fwd: 0, back: 0, left: 0, right: 0 };
+let isDragging = false, downX = 0, downY = 0, lastX = 0, lastY = 0;
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const hoverBadge = document.getElementById('hover-seat-badge');
+
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE') toggleSitNearest();
+  if (e.code === 'KeyV') setCameraMode(state.camMode === '3rd' ? '1st' : '3rd');
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+wrap.addEventListener('pointerdown', (e) => {
+  isDragging = true;
+  downX = lastX = e.clientX;
+  downY = lastY = e.clientY;
+});
+window.addEventListener('pointermove', (e) => {
+  if (isDragging) {
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    state.yaw -= dx * 0.0045;
+    state.pitch = Math.max(-0.75, Math.min(0.65, state.pitch - dy * 0.004));
+    if (hoverBadge) hoverBadge.style.display = 'none';
+    return;
+  }
+  // 3D Seat Hover Raycast
+  ndc.x = (e.clientX / window.innerWidth) * 2 - 1;
+  ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(SEAT_HIT_MESHES, false);
+  if (hits.length > 0 && hits[0].distance < 16) {
+    const code = hits[0].object.userData.seatCode;
+    const s = SEATS.find(x => x.code === code);
+    if (s && hoverBadge) {
+      hoverBadge.textContent = `💺 ${s.code} · ${s.className}${s.isMissingWin ? ' (⚠️ 창문 없음)' : ''} · 클릭 착석`;
+      hoverBadge.style.left = `${e.clientX}px`;
+      hoverBadge.style.top = `${e.clientY}px`;
+      hoverBadge.style.display = 'block';
+      wrap.style.cursor = 'pointer';
+    }
+  } else {
+    if (hoverBadge) hoverBadge.style.display = 'none';
+    wrap.style.cursor = 'grab';
+  }
+});
+window.addEventListener('pointerup', (e) => {
+  if (!isDragging) return;
+  isDragging = false;
+  const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+  if (dist < 6 && e.target === renderer.domElement) {
+    ndc.x = (e.clientX / window.innerWidth) * 2 - 1;
+    ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(SEAT_HIT_MESHES, false);
+    if (hits.length > 0 && hits[0].distance < 18) {
+      const code = hits[0].object.userData.seatCode;
+      const s = SEATS.find(x => x.code === code);
+      if (s) sitInSeat(s);
+    }
+  }
+});
+wrap.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  camera.fov = Math.max(40, Math.min(84, camera.fov + e.deltaY * 0.03));
+  camera.updateProjectionMatrix();
+}, { passive: false });
+
+function setCameraMode(mode) {
+  state.camMode = mode;
+  document.getElementById('btn-cam-3rd').classList.toggle('active', mode === '3rd');
+  document.getElementById('btn-cam-1st').classList.toggle('active', mode === '1st');
+  // In 1st person seated mode, hide my head so it never clips the camera, keep legs/torso visible!
+  headGroup.visible = (mode === '3rd');
+}
+
+function sitInSeat(seat) {
+  if (state.seatedSeat && state.seatedSeat.backMesh) {
+    state.seatedSeat.backMesh.rotation.x = state.seatedSeat.defaultBackRot;
+  }
+  state.reclined = false;
+  document.getElementById('btn-recline').classList.remove('active');
+  torso.rotation.x = 0;
+
+  state.seatedSeat = seat;
+  avatar.position.set(seat.x, seat.seatY - 0.36, seat.z);
+  avatar.rotation.y = 0; // Seat and IFE face -Z; avatar shoes point -Z
+  state.yaw = 0;
+  state.pitch = -0.05;
+
+  // Seated Limb Pose
+  thighL.rotation.x = Math.PI / 2;
+  thighR.rotation.x = Math.PI / 2;
+  shinL.rotation.x = -Math.PI / 2;
+  shinR.rotation.x = -Math.PI / 2;
+  armL.rotation.x = 0.35;
+  armR.rotation.x = 0.35;
+
+  setCameraMode('1st');
+  document.getElementById('btn-stand').style.display = 'inline-flex';
+  updateHudLocation();
+}
+
+function toggleRecline() {
+  if (!state.seatedSeat) {
+    teleportToSeat('1A');
+    return;
+  }
+  state.reclined = !state.reclined;
+  const s = state.seatedSeat;
+  const isFlat = (s.classKey === 'first' || s.classKey === 'business');
+  if (s.backMesh) {
+    s.backMesh.rotation.x = state.reclined ? (isFlat ? 0.95 : 0.34) : s.defaultBackRot;
+  }
+  torso.rotation.x = state.reclined ? (isFlat ? 0.65 : 0.25) : 0;
+  document.getElementById('btn-recline').classList.toggle('active', state.reclined);
+}
+
+function setViewAngle(mode) {
+  if (!state.seatedSeat) return;
+  if (mode === 'front') {
+    state.yaw = 0; state.pitch = -0.05;
+  } else if (mode === 'window') {
+    const isRight = state.seatedSeat.x > 0.8;
+    state.yaw = isRight ? -Math.PI / 2 : Math.PI / 2;
+    state.pitch = 0.02;
+  } else if (mode === 'legroom') {
+    state.yaw = 0; state.pitch = -0.58;
+  }
+}
+
+function standUp() {
+  if (!state.seatedSeat) return;
+  const s = state.seatedSeat;
+  if (s.backMesh) s.backMesh.rotation.x = s.defaultBackRot;
+  state.reclined = false;
+  torso.rotation.x = 0;
+  document.getElementById('btn-recline').classList.remove('active');
+  state.seatedSeat = null;
+  // Step out into nearest aisle
+  const aisleX = s.x < 0 ? -1.05 : 1.05;
+  avatar.position.set(Math.abs(s.x) < 0.7 ? (s.x < 0 ? -1.05 : 1.05) : aisleX, 0, s.z);
+  thighL.rotation.x = thighR.rotation.x = shinL.rotation.x = shinR.rotation.x = 0;
+  armL.rotation.x = armR.rotation.x = 0;
+  setCameraMode('3rd');
+  document.getElementById('btn-stand').style.display = 'none';
+  updateHudLocation();
+}
+
+function toggleSitNearest() {
+  if (state.seatedSeat) { standUp(); return; }
+  if (state.nearbySeat) sitInSeat(state.nearbySeat);
+}
+
+function teleportToSeat(code) {
+  const s = SEATS.find(x => x.code === code);
+  if (s) sitInSeat(s);
+}
+
+function toggleTray() {
+  state.trayOpen = !state.trayOpen;
+  interactiveTrays.forEach(t => { t.visible = state.trayOpen; });
+  document.getElementById('btn-tray').classList.toggle('active', state.trayOpen);
+}
+
+const SHADE_OPS = [0.08, 0.45, 0.88];
+const SHADE_LBLS = ['0%', '45%', '88%'];
+function toggleShade() {
+  state.shadeIdx = (state.shadeIdx + 1) % SHADE_OPS.length;
+  matGlass.opacity = SHADE_OPS[state.shadeIdx];
+  document.getElementById('btn-shade').textContent = `🪟 창문 셰이드 (${SHADE_LBLS[state.shadeIdx]})`;
+}
+
+function toggleSuiteDoor() {
+  state.suiteDoorClosed = !state.suiteDoorClosed;
+  firstDoors.forEach(d => { d.position.z = state.suiteDoorClosed ? 0.12 : 0.52; });
+  document.getElementById('btn-suite-door').classList.toggle('active', state.suiteDoorClosed);
+}
+
+let readingOn = false, binsOpen = false, npcsVisible = true;
+function toggleReadingLight() {
+  readingOn = !readingOn;
+  readingSpot.intensity = readingOn ? 2.6 : 0;
+  if (readingOn) {
+    readingSpot.position.set(avatar.position.x, 1.95, avatar.position.z + 0.1);
+    readingSpot.target.position.set(avatar.position.x, 0.72, avatar.position.z - 0.45);
+  }
+  document.getElementById('btn-reading').classList.toggle('active', readingOn);
+}
+
+function toggleOverheadBins() {
+  binsOpen = !binsOpen;
+  overheadBins.forEach(b => {
+    b.mesh.position.y = binsOpen ? b.baseY - 0.14 : b.baseY;
+    b.mesh.rotation.z = binsOpen ? b.baseRot + b.side * 0.25 : b.baseRot;
+  });
+  document.getElementById('btn-bins').classList.toggle('active', binsOpen);
+}
+
+function toggleNpcs() {
+  npcsVisible = !npcsVisible;
+  npcGroup.visible = npcsVisible;
+  document.getElementById('btn-npc').classList.toggle('active', npcsVisible);
+}
+
+function setMood(m) {
+  ['day', 'sunset', 'night'].forEach(k => document.getElementById('btn-mood-' + k).classList.toggle('active', k === m));
+  if (m === 'day') {
+    scene.background.setHex(0x60A5FA); scene.fog.color.setHex(0x93C5FD);
+    sunLight.intensity = 1.45; sunLight.color.setHex(0xFFFDF2);
+    hemiLight.intensity = 1.05; coveStripMat.color.setHex(0x7DD3FC);
+    cabinCoveLights.forEach(l => { l.color.setHex(0xBAE6FD); l.intensity = 0.55; });
+  } else if (m === 'sunset') {
+    scene.background.setHex(0xEA580C); scene.fog.color.setHex(0xFB923C);
+    sunLight.intensity = 1.15; sunLight.color.setHex(0xFDBA74);
+    hemiLight.intensity = 0.78; coveStripMat.color.setHex(0xFDBA74);
+    cabinCoveLights.forEach(l => { l.color.setHex(0xFDBA74); l.intensity = 0.65; });
+  } else {
+    scene.background.setHex(0x020617); scene.fog.color.setHex(0x030712);
+    sunLight.intensity = 0.2; hemiLight.intensity = 0.42;
+    coveStripMat.color.setHex(0x6366F1);
+    cabinCoveLights.forEach(l => { l.color.setHex(0x818CF8); l.intensity = 0.55; });
+  }
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function updateHudLocation() {
+  const el = document.getElementById('hud-location');
+  if (state.seatedSeat) {
+    const s = state.seatedSeat;
+    const winInfo = s.isMissingWin ? ' · <b style="color:#F87171;">⚠️ 창문 없는 벽면 열!</b>' : (s.row >= 30 ? ' · <b style="color:#38BDF8;">🪽 주날개 & GE90 엔진 시야</b>' : '');
+    el.innerHTML = `착석 중: <b style="color:#FBBF24;">${escapeHtml(s.code)} · ${escapeHtml(s.className)}</b>${winInfo} (마우스 드래그로 시야각 확인)`;
+    return;
+  }
+  const z = avatar.position.z;
+  let zone = '전방 퍼스트 클래스 (코스모 스위트 2.0)';
+  if (z < -2.8 && z >= -5.8) zone = '전방 갤리 & EXIT 1 구역';
+  else if (z < -5.8 && z >= -13.5) zone = '프레스티지 비즈니스 클래스';
+  else if (z < -13.5 && z >= -17.5) zone = '중앙 갤리 · 화장실 & EXIT 2 구역';
+  else if (z < -17.5) zone = '뉴 이코노미 클래스 (3-3-3)';
+  el.innerHTML = `탐험 중: <b style="color:#38BDF8;">${zone}</b> · WASD/방향키 이동 · E키 착석`;
+}
+
+// =========================================================================
+// 6. 2D Mini-Map Rendering & Click-to-Move
+// =========================================================================
+const mmCanvas = document.getElementById('minimap-canvas');
+const mmCtx = mmCanvas.getContext('2d');
+mmCanvas.addEventListener('click', (e) => {
+  const rect = mmCanvas.getBoundingClientRect();
+  const nx = (e.clientX - rect.left) / rect.width;
+  const ny = (e.clientY - rect.top) / rect.height;
+  const targetZ = Z_START - ny * CABIN_LEN;
+  const targetX = (nx - 0.5) * CABIN_W;
+  // Find nearest seat or aisle
+  let best = null, bestD = 999;
+  SEATS.forEach(s => {
+    const d = Math.hypot(s.x - targetX, s.z - targetZ);
+    if (d < bestD) { bestD = d; best = s; }
+  });
+  if (best && bestD < 1.2) sitInSeat(best);
+});
+
+function drawMinimap() {
+  const w = mmCanvas.width, h = mmCanvas.height;
+  mmCtx.fillStyle = '#020617';
+  mmCtx.fillRect(0, 0, w, h);
+
+  // Fuselage outline
+  mmCtx.strokeStyle = 'rgba(56,189,248,0.4)';
+  mmCtx.strokeRect(14, 6, w - 28, h - 12);
+
+  // Seats
+  SEATS.forEach(s => {
+    const sx = ((s.x + HALF_W) / CABIN_W) * (w - 32) + 16;
+    const sy = ((Z_START - s.z) / CABIN_LEN) * (h - 16) + 8;
+    mmCtx.fillStyle = s === state.seatedSeat ? '#F59E0B' : (s.isMissingWin ? '#EF4444' : (s.classKey === 'first' ? '#9D174D' : (s.classKey === 'business' ? '#1D4ED8' : '#334155')));
+    mmCtx.fillRect(sx - 3, sy - 2, 6, 4);
+  });
+
+  // Avatar marker
+  const ax = ((avatar.position.x + HALF_W) / CABIN_W) * (w - 32) + 16;
+  const az = ((Z_START - avatar.position.z) / CABIN_LEN) * (h - 16) + 8;
+  mmCtx.fillStyle = '#10B981';
+  mmCtx.beginPath(); mmCtx.arc(ax, az, 4.5, 0, Math.PI * 2); mmCtx.fill();
+  mmCtx.strokeStyle = '#FFFFFF'; mmCtx.lineWidth = 1.5; mmCtx.stroke();
+}
+
+// =========================================================================
+// 7. Main Loop (Walk Physics, Collision, Seat Detection & Camera)
+// =========================================================================
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  // Cloud drift
+  clouds.forEach(c => {
+    c.position.z += 7.5 * dt;
+    if (c.position.z > 40) c.position.z = -55;
+  });
+
+  // Movement when standing
+  if (!state.seatedSeat) {
+    let fwd = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) + moveInput.fwd - moveInput.back;
+    let strafe = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) + moveInput.right - moveInput.left;
+
+    if (fwd !== 0 || strafe !== 0) {
+      const speed = 2.9 * dt;
+      const sinY = Math.sin(state.yaw), cosY = Math.cos(state.yaw);
+      const dx = (-sinY * fwd + cosY * strafe) * speed;
+      const dz = (-cosY * fwd - sinY * strafe) * speed;
+
+      let nx = avatar.position.x + dx;
+      let nz = avatar.position.z + dz;
+
+      // Clamp within fuselage walls & cross-aisles
+      nx = Math.max(-2.55, Math.min(2.55, nx));
+      nz = Math.max(Z_END + 0.8, Math.min(Z_START - 0.8, nz));
+
+      // Keep in aisles unless inside cross-aisle (galley/exit), and block solid lavatory/galley AABBs
+      const inCrossAisle = (nz > -5.9 && nz < -2.6) || (nz > -14.2 && nz < -12.8) || (nz > -21.5 && nz < -19.0) || (nz > -37.2 && nz < -34.5) || (nz < -50.8);
+      if (!inCrossAisle) {
+        const targetAisle = nx < 0 ? -1.05 : 1.05;
+        if (Math.abs(nx - targetAisle) > 0.34) {
+          nx = avatar.position.x;
+        }
+      }
+      const blockedBoxes = [
+        { minX: -0.92, maxX: 0.92, minZ: -5.35, maxZ: -3.65 },    // Front Center Lavatory
+        { minX: -0.92, maxX: 0.92, minZ: -21.05, maxZ: -19.35 },  // Mid Center Lavatory
+        { minX: -0.92, maxX: 0.92, minZ: -36.65, maxZ: -34.95 },  // Exit 3 Center Lavatory
+        { minX: -2.85, maxX: -1.45, minZ: -5.30, maxZ: -3.70 },   // Front Left Galley
+        { minX: 1.45, maxX: 2.85, minZ: -5.30, maxZ: -3.70 },     // Front Right Galley
+        { minX: -2.85, maxX: -1.45, minZ: -21.00, maxZ: -19.40 }, // Mid Left Galley
+        { minX: 1.45, maxX: 2.85, minZ: -21.00, maxZ: -19.40 },   // Mid Right Galley
+        { minX: -2.85, maxX: -1.45, minZ: -36.60, maxZ: -35.00 }, // Exit 3 Left Galley
+        { minX: 1.45, maxX: 2.85, minZ: -36.60, maxZ: -35.00 },   // Exit 3 Right Galley
+      ];
+      const hitsObstacle = (tx, tz) => blockedBoxes.some(b => tx > b.minX && tx < b.maxX && tz > b.minZ && tz < b.maxZ);
+      if (hitsObstacle(nx, avatar.position.z)) nx = avatar.position.x;
+      if (hitsObstacle(nx, nz)) nz = avatar.position.z;
+      avatar.position.x = nx;
+      avatar.position.z = nz;
+      avatar.rotation.y = state.yaw;
+
+      // Walk animation
+      state.walkPhase += dt * 9.5;
+      thighL.rotation.x = Math.sin(state.walkPhase) * 0.45;
+      thighR.rotation.x = -Math.sin(state.walkPhase) * 0.45;
+      armL.rotation.x = -Math.sin(state.walkPhase) * 0.35;
+      armR.rotation.x = Math.sin(state.walkPhase) * 0.35;
+      updateHudLocation();
+    } else {
+      thighL.rotation.x *= 0.82; thighR.rotation.x *= 0.82;
+      armL.rotation.x *= 0.82; armR.rotation.x *= 0.82;
+    }
+
+    // Nearest seat check
+    let near = null, minD = 1.55;
+    SEATS.forEach(s => {
+      const d = Math.hypot(s.x - avatar.position.x, s.z - avatar.position.z);
+      if (d < minD) { minD = d; near = s; }
+    });
+    state.nearbySeat = near;
+    const pr = document.getElementById('seat-prompt');
+    if (near) {
+      document.getElementById('seat-prompt-text').textContent = `💺 ${near.code} · ${near.className}${near.isMissingWin ? ' (⚠️ 창문 없음)' : ''}`;
+      pr.classList.add('show');
+    } else {
+      pr.classList.remove('show');
+    }
+  } else {
+    document.getElementById('seat-prompt').classList.remove('show');
+  }
+
+  // Camera placement
+  if (state.camMode === '1st') {
+    const eyeY = state.seatedSeat ? 1.15 : 1.62;
+    camera.position.set(avatar.position.x, eyeY, avatar.position.z);
+  } else {
+    // 3rd-person aisle camera behind & slightly above avatar
+    const dist = state.seatedSeat ? 1.35 : 1.65;
+    const camX = avatar.position.x + Math.sin(state.yaw) * dist;
+    const camZ = avatar.position.z + Math.cos(state.yaw) * dist;
+    camera.position.set(
+      Math.max(-2.45, Math.min(2.45, camX)),
+      state.seatedSeat ? 1.55 : 1.88,
+      Math.max(Z_END + 0.5, Math.min(Z_START - 0.5, camZ))
+    );
+  }
+  const lookTarget = new THREE.Vector3(
+    camera.position.x - Math.sin(state.yaw) * Math.cos(state.pitch) * 6,
+    camera.position.y + Math.sin(state.pitch) * 6,
+    camera.position.z - Math.cos(state.yaw) * Math.cos(state.pitch) * 6
+  );
+  camera.lookAt(lookTarget);
+
+  drawMinimap();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+window.addEventListener('blur', () => {
+  Object.keys(keys).forEach(k => { keys[k] = false; });
+  moveInput.fwd = moveInput.back = moveInput.left = moveInput.right = 0;
+  isDragging = false;
+});
+
+window.addEventListener('pagehide', () => {
+  renderer.dispose();
+});
+
+const initSeatCode = new URLSearchParams(window.location.search).get('seat');
+if (initSeatCode) {
+  const target = SEATS.find(s => s.code === initSeatCode.toUpperCase());
+  if (target) sitInSeat(target);
+}
+updateHudLocation();
+animate();
+</script>
+</body>
+</html>
