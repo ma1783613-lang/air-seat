@@ -45,6 +45,7 @@ def build() -> None:
         shutil.copytree(static_src, DOCS / "static")
 
     (DOCS / ".nojekyll").write_text("", encoding="utf-8")
+    (DOCS / "CNAME").write_text("seat.bluekiss.net\n", encoding="utf-8")
     print(f"Built GitHub Pages bundle in {DOCS}")
 
 
