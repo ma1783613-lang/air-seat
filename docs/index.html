@@ -556,7 +556,7 @@
       <button type="button" id="nav-explorer" class="nav-tab-btn" onclick="showExplorerView()">🪑 좌석배치도</button>
       <a href="walkthrough_3d.html" class="nav-tab-btn" target="_blank">🚶 3D 아바타 탐험</a>
       <a href="ar_seat_viewer.html" class="nav-tab-btn" target="_blank">📱 AR 실측</a>
-      <a href="/simulator" class="nav-tab-btn" target="_blank">🚀 1인칭 시뮬레이터</a>
+      <a href="airplane_seat_simulator.html" class="nav-tab-btn" target="_blank">🚀 1인칭 시뮬레이터</a>
     </nav>
   </div>
   <div class="header-actions">
@@ -626,7 +626,7 @@
 
     <footer style="border-top:1px solid var(--border); padding-top:18px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; font-size:12px; color:#94A3B8;">
       <span><b>AIR-SEAT V2.4</b> · AeroLOPA &amp; SeatMaps 공시 제원 기반 좌석 탐색 · 3D 아바타 · AR 실측 플랫폼</span>
-      <span><a href="walkthrough_3d.html" target="_blank" style="color:#38BDF8; text-decoration:none;">3D 탐험</a> · <a href="ar_seat_viewer.html" target="_blank" style="color:#38BDF8; text-decoration:none;">AR 실측</a> · <a href="/simulator" target="_blank" style="color:#38BDF8; text-decoration:none;">1인칭 시뮬레이터</a></span>
+      <span><a href="walkthrough_3d.html" target="_blank" style="color:#38BDF8; text-decoration:none;">3D 탐험</a> · <a href="ar_seat_viewer.html" target="_blank" style="color:#38BDF8; text-decoration:none;">AR 실측</a> · <a href="airplane_seat_simulator.html" target="_blank" style="color:#38BDF8; text-decoration:none;">1인칭 시뮬레이터</a></span>
     </footer>
   </div>
 </div>
@@ -829,7 +829,7 @@
       <button class="vr-nav-btn" onclick="toggleVrNightMood()" id="btn-vr-night" title="주간/야간 객실 무드 조명을 전환합니다">
         🌙 야간 무드
       </button>
-      <a id="vr-sim-direct-btn" href="/simulator" target="_blank" class="vr-nav-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px; background:linear-gradient(135deg,#2563EB,#1D4ED8); border:1.5px solid #60A5FA; box-shadow:0 0 12px rgba(37,99,235,0.4); font-weight:800;">
+      <a id="vr-sim-direct-btn" href="airplane_seat_simulator.html" target="_blank" class="vr-nav-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px; background:linear-gradient(135deg,#2563EB,#1D4ED8); border:1.5px solid #60A5FA; box-shadow:0 0 12px rgba(37,99,235,0.4); font-weight:800;">
         🚀 1인칭 탑승 시뮬레이터 ▶
       </a>
       <div style="position:relative; display:inline-block;">
@@ -1277,7 +1277,7 @@ const FLEET_DATA = {
       { row: 33, classKey: 'eco', layout: ['A', 'B', 'C', null, 'D', 'E', 'F', 'G', null, 'H', 'J', 'K'] },
     ]
   },
-  7C_B738: {
+  '7C_B738': {
     id: '7C_B738',
     airline: '제주항공 (Jeju Air)',
     aircraft: 'Boeing 737-800 (189석 단일 클래스)',
@@ -1761,7 +1761,7 @@ function renderCompareDrawer() {
         </div>
         <div style="display:flex; gap:6px; margin-top:4px;">
           <button class="filter-chip active" onclick="openVrForSeatByCode('${escapeHtml(s.code)}')">360° VR</button>
-          <a href="/simulator?pitch=${simPitch}&seat=${escapeHtml(s.code)}&class=${escapeHtml(s.classKey)}" target="_blank" class="filter-chip" style="text-decoration:none;">시뮬레이터</a>
+          <a href="airplane_seat_simulator.html?pitch=${simPitch}&seat=${escapeHtml(s.code)}&class=${escapeHtml(s.classKey)}" target="_blank" class="filter-chip" style="text-decoration:none;">시뮬레이터</a>
         </div>
       </div>
     `;
@@ -2348,7 +2348,7 @@ function openVrForSeat(seat) {
       simBtn.href = `walkthrough_3d.html?seat=${encodeURIComponent(seat.code)}`;
       simBtn.innerHTML = `🚶 [${escapeHtml(seat.code)} ${escapeHtml(classDisplayName)}] 3D 아바타 기내 착석 ▶`;
     } else {
-      simBtn.href = `/simulator?pitch=${simPitch}&seat=${encodeURIComponent(seat.code)}&class=${encodeURIComponent(seat.classKey)}`;
+      simBtn.href = `airplane_seat_simulator.html?pitch=${simPitch}&seat=${encodeURIComponent(seat.code)}&class=${encodeURIComponent(seat.classKey)}`;
       simBtn.innerHTML = `🚀 [${escapeHtml(seat.code)} ${escapeHtml(classDisplayName)}] 1인칭 시뮬레이터 착석 ▶`;
     }
   }
@@ -2387,7 +2387,7 @@ const SEAT_VR_TEXTURE_MAP = {
   KE_B78X: { business: 'static/seat_refs/ke_prestige_20.jpg', eco: 'static/seat_refs/ke_economy_cabin.jpg' },
   AA_B77W: { first: 'static/seat_refs/biz_360.jpg', business: 'static/seat_refs/biz_360.jpg', peco: 'static/seat_refs/widebody_peco_cabin.jpg', mextra: 'static/seat_refs/aft_cabin_360.jpg', eco: 'static/seat_refs/aft_cabin_360.jpg' },
   OZ_A388: { business: 'static/seat_refs/oz_a388_smartium.jpg', eco: 'static/seat_refs/cabin_real_widebody.jpg' },
-  7C_B738: {
+  '7C_B738': {
     id: '7C_B738',
     airline: '제주항공 (Jeju Air)',
     aircraft: 'Boeing 737-800 (189석 단일 클래스)',

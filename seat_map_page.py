@@ -1281,7 +1281,7 @@ const FLEET_DATA = {
       { row: 33, classKey: 'eco', layout: ['A', 'B', 'C', null, 'D', 'E', 'F', 'G', null, 'H', 'J', 'K'] },
     ]
   },
-  7C_B738: {
+  '7C_B738': {
     id: '7C_B738',
     airline: '제주항공 (Jeju Air)',
     aircraft: 'Boeing 737-800 (189석 단일 클래스)',
@@ -2391,7 +2391,7 @@ const SEAT_VR_TEXTURE_MAP = {
   KE_B78X: { business: '/static/seat_refs/ke_prestige_20.jpg', eco: '/static/seat_refs/ke_economy_cabin.jpg' },
   AA_B77W: { first: '/static/seat_refs/biz_360.jpg', business: '/static/seat_refs/biz_360.jpg', peco: '/static/seat_refs/widebody_peco_cabin.jpg', mextra: '/static/seat_refs/aft_cabin_360.jpg', eco: '/static/seat_refs/aft_cabin_360.jpg' },
   OZ_A388: { business: '/static/seat_refs/oz_a388_smartium.jpg', eco: '/static/seat_refs/cabin_real_widebody.jpg' },
-  7C_B738: {
+  '7C_B738': {
     id: '7C_B738',
     airline: '제주항공 (Jeju Air)',
     aircraft: 'Boeing 737-800 (189석 단일 클래스)',
