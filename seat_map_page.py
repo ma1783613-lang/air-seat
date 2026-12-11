@@ -387,9 +387,10 @@ def render_seat_map_html() -> str:
   #vr-overlay {
     position: fixed; inset: 0; z-index: 100;
     background: #070D19; display: none; flex-direction: column;
-    opacity: 0; transition: opacity 0.3s ease;
+    opacity: 0; transform: scale(0.92);
+    transition: opacity 0.3s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  #vr-overlay.active { display: flex; opacity: 1; }
+  #vr-overlay.active { display: flex; opacity: 1; transform: scale(1); }
 
   #vr-canvas-container { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
   #vr-canvas-container:active { cursor: grabbing; }
@@ -1574,6 +1575,26 @@ function renderPage() {
   // 5. Popular 3D Cabins Collection
   renderPopular3DGrid();
 
+  // 5.5 Wing View Indicator Helper
+  const WING_ROW_RANGES = {
+    KE_B77W: [30, 39], KE_B78X: [30, 39], AA_B77W: [21, 32], OZ_A388: [31, 42],
+    QR_B77W: [21, 31], EY_B789: [20, 30], EK_A388: [48, 63], SQ_A359: [42, 52],
+    DL_A359: [31, 40], '7C_B738': [12, 20], TW_A333: [26, 36], LJ_B772: [31, 40],
+    A3_A20N: [10, 18], SK_A320: [10, 18]
+  };
+  window.getWingViewInfo = function(acKey, row, isWindow, isMissingWin) {
+    if (!isWindow || isMissingWin) return null;
+    const rng = WING_ROW_RANGES[acKey];
+    if (!rng) return null;
+    if (row >= rng[0] && row <= rng[1]) {
+      return { type: 'over', badge: '🪽 날개 위 · 지상 시야 일부 제한', short: '🪽 날개 위' };
+    }
+    if ((row >= rng[0] - 2 && row < rng[0]) || (row > rng[1] && row <= rng[1] + 2)) {
+      return { type: 'scenic', badge: '📸 날개·엔진 구도 명당', short: '📸 뷰 명당' };
+    }
+    return null;
+  };
+
   // 6. 2D Seatmap Rows (SeatMaps.com 스타일 깔끔한 에어로 캡슐)
   const rowsContainer = document.getElementById('seat-rows-container');
   rowsContainer.innerHTML = '';
@@ -1656,7 +1677,8 @@ function renderPage() {
         btn.style.borderColor = '#F59E0B';
       } else {
         btn.textContent = col;
-        btn.title = `${seatCode} (${seatObj.className})${isMissingWin ? ' · ⚠️ 창문 없음' : ''}${item.isExit ? ' · 🚪 비상구' : ''}`;
+        const wingInfo = getWingViewInfo(currentAcKey, item.row, seatObj.isWindow, isMissingWin);
+        btn.title = `${seatCode} (${seatObj.className})${isMissingWin ? ' · ⚠️ 창문 없음' : ''}${item.isExit ? ' · 🚪 비상구' : ''}${wingInfo ? ' · ' + wingInfo.badge : ''}`;
       }
       btn.onclick = (e) => { onSeatClick(seatObj, e); };
       rowDiv.appendChild(btn);
@@ -1752,6 +1774,7 @@ function renderCompareDrawer() {
     const cls = curFleet.classes.find(c => c.key === s.classKey) || curFleet.classes[0];
     const simPitch = (s.classKey === 'first' || s.classKey === 'business') ? 60 : ((s.classKey === 'peco' || s.classKey === 'mextra') ? 36 : 31);
     const seatType = s.isExit ? '🚪 비상구석' : (s.isWindow ? '🪟 창가석' : (s.isAisle ? '🚶 통로석' : '중간석'));
+    const wingInfo = getWingViewInfo(currentAcKey, s.row, s.isWindow, s.isMissingWin);
     return `
       <div class="compare-col">
         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -1761,7 +1784,7 @@ function renderCompareDrawer() {
         <div style="color:#FFF; font-weight:800;">${escapeHtml(cls.name)}</div>
         <div style="color:#CBD5E1;">피치: <b>${escapeHtml(cls.pitch)}</b> · 너비: ${escapeHtml(cls.width)}</div>
         <div style="color:${s.isMissingWin ? '#F87171' : '#34D399'}; font-weight:700;">
-          ${seatType}${s.isMissingWin ? ' (⚠️ 창문 없음)' : ' (창문 정렬 양호)'}
+          ${seatType}${s.isMissingWin ? ' (⚠️ 창문 없음)' : (wingInfo ? ` · ${wingInfo.short}` : ' (창문 정렬 양호)')}
         </div>
         <div style="display:flex; gap:6px; margin-top:4px;">
           <button class="filter-chip active" onclick="openVrForSeatByCode('${escapeHtml(s.code)}')">360° VR</button>
@@ -2334,6 +2357,7 @@ function openVrForSeat(seat) {
   else pitchMeters = 0.79;
 
   const seatType = seat.isExit ? '비상구석' : (seat.isWindow ? '창가석' : (seat.isAisle ? '통로석' : '중간석'));
+  const wingInfo = getWingViewInfo(currentAcKey, seat.row, seat.isWindow, seat.isMissingWin);
   
   // 에게안 A320neo 비즈니스 중간석 블록(테이블) 특수 안내
   if (currentAcKey === 'A3_A20N' && seat.classKey === 'business' && (seat.col === 'B' || seat.col === 'E')) {
@@ -2341,7 +2365,20 @@ function openVrForSeat(seat) {
     document.getElementById('vr-seat-class').textContent = '중간석 블록 & 전용 칵테일 테이블 장착석 (실사 확인)';
   } else {
     document.getElementById('vr-seat-code').textContent = `${seat.code} · ${classDisplayName}`;
-    document.getElementById('vr-seat-class').textContent = `${classSubInfo} · ${seatType}`;
+    document.getElementById('vr-seat-class').textContent = `${classSubInfo} · ${seatType}${wingInfo ? ' · ' + wingInfo.badge : ''}`;
+  }
+
+  // 2D -> 360 VR 부드러운 카메라 줌인 트랜지션
+  if (vrCamera) {
+    const startFov = 88, endFov = 75, t0 = performance.now();
+    (function zoomStep(now) {
+      const p = Math.min(1, (now - t0) / 320);
+      const ease = 1 - Math.pow(1 - p, 3);
+      vrFov = startFov + (endFov - startFov) * ease;
+      vrCamera.fov = vrFov;
+      vrCamera.updateProjectionMatrix();
+      if (p < 1) requestAnimationFrame(zoomStep);
+    })(t0);
   }
 
   // 1인칭 탑승 시뮬레이터 / 3D 아바타 다이렉트 링크 동적 연동
@@ -2538,9 +2575,10 @@ function updateHotspotsPositions(seat) {
   }
   const winHs = document.getElementById('hs-window');
   if (winHs) {
+    const wingInfo = getWingViewInfo(currentAcKey, seat.row, seat.isWindow, seat.isMissingWin);
     winHs.innerHTML = seat.isMissingWin
       ? '<span>🧱 창문 없음 (벽면)</span>'
-      : '<span>🪟 창문 정면 뷰</span>';
+      : (wingInfo ? `<span>${wingInfo.badge}</span>` : '<span>🪟 창문 정면 뷰</span>');
   }
   const trayHs = document.getElementById('hs-tray');
   if (trayHs) {
