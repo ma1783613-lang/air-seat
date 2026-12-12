@@ -733,6 +733,7 @@ def render_seat_map_html() -> str:
         <span>클래스별 좌석 제원 & 사양 비교 (Seat Specifications)</span>
         <span style="font-size:11px; color:var(--text-muted);">AeroLOPA & SeatMaps 공시 제원</span>
       </div>
+      <div id="cabin-amenity-bar" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;"></div>
       <table class="specs-table">
         <thead>
           <tr>
@@ -1543,7 +1544,34 @@ function renderPage() {
     `;
   }
 
-  // 3. Specs Table
+  // 3. Specs Table & AeroLOPA Amenity Badges (Power / IFE / WiFi Quality)
+  const CABIN_AMENITIES = {
+    KE_B77W: { power: '전석 110V AC + USB-A', ife: '11.1"~24" 4K 터치 AVOD', wifi: '기내 Wi-Fi 미지원(일부 순차)', tier: 'Basic' },
+    KE_B78X: { power: '전석 110V AC + USB-C 60W', ife: '13.3"~24" 4K QLED AVOD', wifi: '초고속 기내 Wi-Fi (Viasat)', tier: 'Best' },
+    AA_B77W: { power: '전석 AC 전원 + USB-A', ife: '9"~16" Panasonic eX3', wifi: '유료 고속 Wi-Fi (Panasonic)', tier: 'Better' },
+    OZ_A388: { power: '전석 AC 전원 + USB-A', ife: '11.1"~32" HD AVOD', wifi: '기내 Wi-Fi 미지원', tier: 'Basic' },
+    QR_B77W: { power: '전석 AC 전원 + USB-A/C', ife: '10.6"~21.5" Oryx One', wifi: 'Starlink 초고속 무료 Wi-Fi', tier: 'Best' },
+    EY_B789: { power: '전석 AC + USB-A', ife: '11.1"~18.5" E-BOX', wifi: '고속 Wi-Fi (유료/패키지)', tier: 'Better' },
+    EK_A388: { power: '전석 AC + USB-A/HDMI', ife: '13.3"~32" ice 4K', wifi: '고속 Wi-Fi (회원 무료/유료)', tier: 'Better' },
+    SQ_A359: { power: '전석 AC + USB-A', ife: '11.1"~18" KrisWorld', wifi: 'KrisFlyer 전 좌석 무료 Wi-Fi', tier: 'Best' },
+    DL_A359: { power: '전석 AC + USB-A/C', ife: '10.1"~18.5" Delta Studio', wifi: 'SkyMiles 무료 고속 Wi-Fi', tier: 'Best' },
+    '7C_B738': { power: 'USB-A (일부 기체)', ife: '개인 모바일 스트리밍(BYOD)', wifi: '기내 Wi-Fi 미지원', tier: 'Basic' },
+    TW_A333: { power: '비즈니스 AC + 전석 USB', ife: '태블릿 거치대 / BYOD', wifi: '기내 Wi-Fi 미지원', tier: 'Basic' },
+    LJ_B772: { power: '전석 USB-A + 일부 AC', ife: 'JINI PLAY 무선 스트리밍', wifi: '기내 Wi-Fi 미지원', tier: 'Basic' },
+    A3_A20N: { power: '전석 USB-A/C 고속충전', ife: 'Stream Wi-Fi 포털 (BYOD)', wifi: 'Aegean Wi-Fi Onboard', tier: 'Good' },
+    SK_A320: { power: '전석 고출력 USB', ife: '개인 기기 스트리밍 (BYOD)', wifi: 'EuroBonus 무료 고속 Wi-Fi', tier: 'Better' }
+  };
+  const amBar = document.getElementById('cabin-amenity-bar');
+  if (amBar) {
+    const am = CABIN_AMENITIES[currentAcKey] || { power: 'AC/USB 전원', ife: 'AVOD', wifi: 'Wi-Fi', tier: 'Good' };
+    const tierCol = am.tier === 'Best' ? '#10B981' : (am.tier === 'Better' ? '#38BDF8' : (am.tier === 'Good' ? '#FBBF24' : '#94A3B8'));
+    amBar.innerHTML = `
+      <span class="filter-chip" style="border-color:rgba(56,189,248,0.4); color:#E0F2FE;">🔌 ${escapeHtml(am.power)}</span>
+      <span class="filter-chip" style="border-color:rgba(168,85,247,0.4); color:#F3E8FF;">📺 ${escapeHtml(am.ife)}</span>
+      <span class="filter-chip" style="border-color:${tierCol}; color:${tierCol}; font-weight:800;">📶 Wi-Fi [${escapeHtml(am.tier)}] · ${escapeHtml(am.wifi)}</span>
+    `;
+  }
+
   const tbody = document.getElementById('specs-tbody');
   tbody.innerHTML = data.classes.map(c => `
     <tr>

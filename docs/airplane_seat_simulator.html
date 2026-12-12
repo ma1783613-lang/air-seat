@@ -620,6 +620,30 @@
     }
     scene.add(cloudGroup);
 
+    // Night Stars & Distant City Lights outside the windows
+    const nightSkyGroup = new THREE.Group();
+    const starPos = new Float32Array(260 * 3);
+    for (let i = 0; i < 260; i++) {
+      starPos[i * 3] = -28 - Math.random() * 25;
+      starPos[i * 3 + 1] = 1.5 + Math.random() * 20;
+      starPos[i * 3 + 2] = -40 + Math.random() * 80;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    nightSkyGroup.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xF8FAFC, size: 0.14 })));
+
+    const cityPos = new Float32Array(180 * 3);
+    for (let i = 0; i < 180; i++) {
+      cityPos[i * 3] = -18 - Math.random() * 30;
+      cityPos[i * 3 + 1] = -8.5 - Math.random() * 4;
+      cityPos[i * 3 + 2] = -40 + Math.random() * 80;
+    }
+    const cityGeo = new THREE.BufferGeometry();
+    cityGeo.setAttribute('position', new THREE.BufferAttribute(cityPos, 3));
+    nightSkyGroup.add(new THREE.Points(cityGeo, new THREE.PointsMaterial({ color: 0xFBBF24, size: 0.16 })));
+    nightSkyGroup.visible = false;
+    scene.add(nightSkyGroup);
+
     // =========================================================================
     // 5. My Own Seat (내가 앉아있는 좌석: 내 무릎, 팔걸이, 안전벨트)
     //    승객이 "진짜 의자에 앉아있다"고 느끼게 만드는 결정적 앵커!
@@ -1131,6 +1155,7 @@
         ambientLight.intensity = 0.95;
         moodLightStrip.color.setHex(0x38bdf8);
         cloudMat.color.setHex(0xffffff);
+        nightSkyGroup.visible = false;
       } else if (mode === 'sunset') {
         skyDomeMat.color.setHex(0xe06d3b);
         scene.fog.color.setHex(0xf97316);
@@ -1139,6 +1164,7 @@
         ambientLight.intensity = 0.72;
         moodLightStrip.color.setHex(0xfb923c);
         cloudMat.color.setHex(0xfed7aa);
+        nightSkyGroup.visible = false;
       } else {
         skyDomeMat.color.setHex(0x020617);
         scene.fog.color.setHex(0x030712);
@@ -1147,6 +1173,7 @@
         ambientLight.intensity = 0.4;
         moodLightStrip.color.setHex(0x6366f1);
         cloudMat.color.setHex(0x1e293b);
+        nightSkyGroup.visible = true;
       }
       syncRemotionUI();
     }

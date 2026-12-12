@@ -1,5 +1,14 @@
 # SEATCHANGELOG.md — AIR-SEAT 변경 내역
 
+## V2.8 (2026-12-12 밤) — AeroLOPA 기내 편의사양(전원·IFE·WiFi 등급) 뱃지 & 야간 별빛·도시 야경 시뮬레이션
+
+- **AeroLOPA 스타일 기내 편의사양 뱃지 (`seat_map_page.py`)**:
+  - 14개 전 기종의 **전원/USB-C (`🔌`) · IFE 스크린/BYOD (`📺`) · Wi-Fi 품질 등급 (`Best / Better / Good / Basic`, `📶`)** 을 제원표 상단(`#cabin-amenity-bar`)에 색상 구분 뱃지로 표출.
+- **1인칭 시뮬레이터 야간 별빛·도시 야경 외부 뷰 (`airplane_seat_simulator.html`)**:
+  - 야간 비행 모드 선택 시 창문 너머 상단 별빛(`260개`) 및 구름 아래 황금빛 도시 야경(`180개` 포인트)이 실시간으로 렌더링되도록 고도화 (`SEATTODO.MD` #4 완료).
+
+---
+
 ## V2.7 (2026-12-12) — 테슬라 Reality View 스타일 PBR 환경 반사 · 시네마틱 HDR Bloom · 드론 추격 뷰 & 발광 경로 리본
 
 - **PBR 실내 환경 반사 & 시네마틱 HDR Bloom (`walkthrough_3d.html`)**:
