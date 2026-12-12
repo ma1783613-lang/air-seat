@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>AIR-SEAT · 대한항공 B777-300ER 3D 아바타 기내 탐험 & 시야각 시뮬레이터</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <style>
     :root {
@@ -130,7 +137,9 @@
 
     <div class="glass hud-card">
       <button id="btn-cam-3rd" class="btn-pill active" onclick="setCameraMode('3rd')">🚶 3인칭 아바타 뷰</button>
+      <button id="btn-cam-drone" class="btn-pill" onclick="setCameraMode('drone')">🛸 드론 추격 뷰</button>
       <button id="btn-cam-1st" class="btn-pill" onclick="setCameraMode('1st')">👀 1인칭 시야각(POV)</button>
+      <button id="btn-hdr-bloom" class="btn-pill active" onclick="toggleHdrBloom()">✨ 시네마틱 HDR</button>
       <button id="btn-mood-day" class="btn-pill active" onclick="setMood('day')">☀️ 주간</button>
       <button id="btn-mood-sunset" class="btn-pill" onclick="setMood('sunset')">🌅 노을</button>
       <button id="btn-mood-night" class="btn-pill" onclick="setMood('night')">🌙 야간 별빛</button>
@@ -212,6 +221,33 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
 renderer.outputEncoding = THREE.sRGBEncoding;
 wrap.appendChild(renderer.domElement);
+
+// Tesla Reality View Style PBR Environment Reflection + Bloom Post-Processing
+let hdrEnabled = true;
+let composer = null;
+try {
+  if (typeof THREE.RoomEnvironment !== 'undefined') {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+  }
+  if (typeof THREE.EffectComposer !== 'undefined' && typeof THREE.UnrealBloomPass !== 'undefined') {
+    composer = new THREE.EffectComposer(renderer);
+    composer.addPass(new THREE.RenderPass(scene, camera));
+    const bloomPass = new THREE.UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.26, // subtle bloom strength
+      0.42, // radius
+      0.86  // threshold so only LEDs, IFE & path ribbon glow
+    );
+    composer.addPass(bloomPass);
+  }
+} catch (e) { console.warn('HDR/Bloom fallback:', e); }
+
+function toggleHdrBloom() {
+  hdrEnabled = !hdrEnabled;
+  const btn = document.getElementById('btn-hdr-bloom');
+  if (btn) btn.classList.toggle('active', hdrEnabled);
+}
 
 // Procedural PBR Textures & Rounded Geometry Helpers
 function makeRoundedBox(w, h, d, r = 0.04, bevel = 0.015) {
@@ -373,6 +409,47 @@ for (let z = -34; z <= 2; z += 4.5) {
   pl.position.set(0, 2.28, z);
   scene.add(pl);
   cabinCoveLights.push(pl);
+}
+
+// Boeing Sky Interior Glowing LED Cove Strips & Floor Aisle Guides
+const matLedCove = new THREE.MeshBasicMaterial({ color: 0xBAE6FD });
+const matAisleLed = new THREE.MeshBasicMaterial({ color: 0x38BDF8, transparent: true, opacity: 0.72 });
+[-1.42, 1.42].forEach(lx => {
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.018, 54.0), matLedCove);
+  strip.position.set(lx, 2.22, -25.0);
+  scene.add(strip);
+});
+[-1.28, -0.82, 0.82, 1.28].forEach(ax => {
+  const floorStrip = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.005, 53.5), matAisleLed);
+  floorStrip.position.set(ax, 0.004, -25.0);
+  scene.add(floorStrip);
+});
+
+// Tesla Reality View Guided Path Ribbon (Floor Projected Path to Selected Seat)
+const pathRibbonGroup = new THREE.Group();
+scene.add(pathRibbonGroup);
+let pathFadeTimer = 0;
+function showGuidedPath(fromX, fromZ, toX, toZ) {
+  while (pathRibbonGroup.children.length) pathRibbonGroup.remove(pathRibbonGroup.children[0]);
+  const aisleX = toX < 0 ? -1.05 : 1.05;
+  const pts = [
+    new THREE.Vector3(fromX, 0.025, fromZ),
+    new THREE.Vector3(aisleX, 0.025, fromZ),
+    new THREE.Vector3(aisleX, 0.025, toZ),
+    new THREE.Vector3(toX, 0.025, toZ)
+  ];
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.12);
+  const tubeGeo = new THREE.TubeGeometry(curve, 36, 0.032, 8, false);
+  const tubeMat = new THREE.MeshBasicMaterial({ color: 0x38BDF8, transparent: true, opacity: 0.92 });
+  pathRibbonGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.22, 0.30, 28),
+    new THREE.MeshBasicMaterial({ color: 0x34D399, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(toX, 0.028, toZ);
+  pathRibbonGroup.add(ring);
+  pathFadeTimer = 3.8;
 }
 
 // =========================================================================
@@ -1087,9 +1164,11 @@ wrap.addEventListener('wheel', (e) => {
 function setCameraMode(mode) {
   state.camMode = mode;
   document.getElementById('btn-cam-3rd').classList.toggle('active', mode === '3rd');
+  const droneBtn = document.getElementById('btn-cam-drone');
+  if (droneBtn) droneBtn.classList.toggle('active', mode === 'drone');
   document.getElementById('btn-cam-1st').classList.toggle('active', mode === '1st');
   // In 1st person seated mode, hide my head so it never clips the camera, keep legs/torso visible!
-  headGroup.visible = (mode === '3rd');
+  headGroup.visible = (mode !== '1st');
 }
 
 function sitInSeat(seat) {
@@ -1100,6 +1179,7 @@ function sitInSeat(seat) {
   document.getElementById('btn-recline').classList.remove('active');
   torso.rotation.x = 0;
 
+  showGuidedPath(avatar.position.x, avatar.position.z, seat.x, seat.z);
   state.seatedSeat = seat;
   avatar.position.set(seat.x, seat.seatY - 0.36, seat.z);
   avatar.rotation.y = 0; // Seat and IFE face -Z; avatar shoes point -Z
@@ -1226,17 +1306,17 @@ function setMood(m) {
   if (m === 'day') {
     scene.background.setHex(0x60A5FA); scene.fog.color.setHex(0x93C5FD);
     sunLight.intensity = 1.45; sunLight.color.setHex(0xFFFDF2);
-    hemiLight.intensity = 1.05; coveStripMat.color.setHex(0x7DD3FC);
+    hemiLight.intensity = 1.05; coveStripMat.color.setHex(0x7DD3FC); matLedCove.color.setHex(0xBAE6FD);
     cabinCoveLights.forEach(l => { l.color.setHex(0xBAE6FD); l.intensity = 0.55; });
   } else if (m === 'sunset') {
     scene.background.setHex(0xEA580C); scene.fog.color.setHex(0xFB923C);
     sunLight.intensity = 1.15; sunLight.color.setHex(0xFDBA74);
-    hemiLight.intensity = 0.78; coveStripMat.color.setHex(0xFDBA74);
+    hemiLight.intensity = 0.78; coveStripMat.color.setHex(0xFDBA74); matLedCove.color.setHex(0xFED7AA);
     cabinCoveLights.forEach(l => { l.color.setHex(0xFDBA74); l.intensity = 0.65; });
   } else {
     scene.background.setHex(0x020617); scene.fog.color.setHex(0x030712);
     sunLight.intensity = 0.2; hemiLight.intensity = 0.42;
-    coveStripMat.color.setHex(0x6366F1);
+    coveStripMat.color.setHex(0x6366F1); matLedCove.color.setHex(0x818CF8);
     cabinCoveLights.forEach(l => { l.color.setHex(0x818CF8); l.intensity = 0.55; });
   }
 }
@@ -1397,10 +1477,27 @@ function animate() {
     document.getElementById('seat-prompt').classList.remove('show');
   }
 
+  // Guided Path Ribbon Fade
+  if (pathFadeTimer > 0) {
+    pathFadeTimer = Math.max(0, pathFadeTimer - dt);
+    const op = Math.min(1, pathFadeTimer / 1.2);
+    pathRibbonGroup.children.forEach(m => { if (m.material) m.material.opacity = op * 0.92; });
+    if (pathFadeTimer === 0) while (pathRibbonGroup.children.length) pathRibbonGroup.remove(pathRibbonGroup.children[0]);
+  }
+
   // Camera placement
   if (state.camMode === '1st') {
     const eyeY = state.seatedSeat ? 1.15 : 1.62;
     camera.position.set(avatar.position.x, eyeY, avatar.position.z);
+  } else if (state.camMode === 'drone') {
+    // Tesla Reality View Cinematic Drone Follow Cam
+    const dist = 2.65;
+    const targetCam = new THREE.Vector3(
+      Math.max(-2.35, Math.min(2.35, avatar.position.x + Math.sin(state.yaw) * dist)),
+      2.18,
+      Math.max(Z_END + 0.5, Math.min(Z_START - 0.5, avatar.position.z + Math.cos(state.yaw) * dist))
+    );
+    camera.position.lerp(targetCam, 0.12);
   } else {
     // 3rd-person aisle camera behind & slightly above avatar
     const dist = state.seatedSeat ? 1.35 : 1.65;
@@ -1412,21 +1509,25 @@ function animate() {
       Math.max(Z_END + 0.5, Math.min(Z_START - 0.5, camZ))
     );
   }
-  const lookTarget = new THREE.Vector3(
-    camera.position.x - Math.sin(state.yaw) * Math.cos(state.pitch) * 6,
-    camera.position.y + Math.sin(state.pitch) * 6,
-    camera.position.z - Math.cos(state.yaw) * Math.cos(state.pitch) * 6
-  );
+  const lookTarget = state.camMode === 'drone'
+    ? new THREE.Vector3(avatar.position.x, 0.95, avatar.position.z - 0.8)
+    : new THREE.Vector3(
+        camera.position.x - Math.sin(state.yaw) * Math.cos(state.pitch) * 6,
+        camera.position.y + Math.sin(state.pitch) * 6,
+        camera.position.z - Math.cos(state.yaw) * Math.cos(state.pitch) * 6
+      );
   camera.lookAt(lookTarget);
 
   drawMinimap();
-  renderer.render(scene, camera);
+  if (hdrEnabled && composer) composer.render();
+  else renderer.render(scene, camera);
 }
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
 });
 
 window.addEventListener('blur', () => {

@@ -1,5 +1,16 @@
 # SEATCHANGELOG.md — AIR-SEAT 변경 내역
 
+## V2.7 (2026-12-12) — 테슬라 Reality View 스타일 PBR 환경 반사 · 시네마틱 HDR Bloom · 드론 추격 뷰 & 발광 경로 리본
+
+- **PBR 실내 환경 반사 & 시네마틱 HDR Bloom (`walkthrough_3d.html`)**:
+  - `RoomEnvironment` + `PMREMGenerator` 기반 실내 반사맵(`scene.environment`)을 적용해 가죽·샴페인 골드 트림·메탈·창문 유리의 리얼리티 질감 향상.
+  - `EffectComposer` + `UnrealBloomPass` 후처리 및 상단 **`✨ 시네마틱 HDR`** 토글을 탑재해 천장 LED 코브 스트립·통로 바닥 유도등·IFE 화면이 은은하게 발광하도록 구현.
+- **드론 추격 뷰 & 발광 좌석 경로 리본 (`Guided Path Ribbon`)**:
+  - 테슬라 FSD Reality View 스타일의 **`🛸 드론 추격 뷰`** 카메라 모드 추가 (`lerp` 부드러운 추격).
+  - 좌석 클릭·빠른 이동 시 아바타 현재 위치부터 목표 좌석까지 바닥 발광 경로 리본(`TubeGeometry` + 착석 링)을 실시간 렌더링.
+
+---
+
 ## V2.6 (2026-12-11) — 날개 위 좌석 시야각 경고(Wing View Indicator) & 2D→360° VR 줌인 트랜지션
 
 - **날개 위 좌석 시야각 경고 (`seat_map_page.py`, `getWingViewInfo`)**:
